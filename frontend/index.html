@@ -3,101 +3,292 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>TRAVIO</title>
+    <title>TRAVIO — Smart Travel Planner</title>
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
-    <header>
-      <h1>TRAVIO</h1>
-      <p>Plan, verify, approve, and book a trip.</p>
+    <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+    <header class="site-header">
+      <div class="header-inner">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"></circle>
+              <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"></polygon>
+            </svg>
+          </div>
+          <div>
+            <h1>TRAVIO</h1>
+            <p class="brand-tagline">Plan, verify, approve, and book your journey</p>
+          </div>
+        </div>
+
+        <div class="header-controls">
+          <label class="user-pill" for="userId">
+            <span class="user-pill-label">Traveler</span>
+            <input id="userId" type="text" value="demo-user" autocomplete="username" placeholder="demo-user" />
+          </label>
+        </div>
+      </div>
     </header>
 
-    <main>
-      <section class="panel">
-        <h2>1. Trip request</h2>
-        <div class="grid">
-          <label>User id <input id="userId" value="demo-user" /></label>
-          <label
-            >API key (optional) <input id="apiKey" type="password"
-          /></label>
-          <label>Origin <input id="origin" value="Cairo" /></label>
-          <label>Destination <input id="destination" value="Rome" /></label>
-          <label
-            >Departure <input id="departure" type="date" value="2027-05-01"
-          /></label>
-          <label
-            >Return <input id="return" type="date" value="2027-05-07"
-          /></label>
-          <label
-            >Budget <input id="budget" type="number" min="1" value="1500"
-          /></label>
-          <label
-            >Travelers <input id="travelers" type="number" min="1" value="2"
-          /></label>
-          <label
-            >Currency <input id="currency" value="USD" maxlength="3"
-          /></label>
-          <label
-            >Preferences <input id="preferences" value="museums, local food"
-          /></label>
-        </div>
-        <label
-          >Message
-          <textarea id="message" rows="2">Plan my complete trip</textarea>
-        </label>
-        <div class="actions">
-          <button id="createTrip">Create trip</button>
-          <button id="listTrips" class="secondary">Load my trips</button>
-        </div>
-      </section>
+    <main class="app-shell">
+      <!-- Left Sidebar: Planning Form, Saved Trips, Preferences -->
+      <aside class="sidebar">
+        <section class="card" aria-labelledby="tripRequestHeading">
+          <div class="card-header">
+            <div class="card-title-row">
+              <span class="step-badge">1</span>
+              <h2 id="tripRequestHeading">Plan Your Trip</h2>
+            </div>
+            <span class="card-subtitle">Tell us where you're headed</span>
+          </div>
 
-      <section class="panel">
-        <h2>2. Itinerary</h2>
-        <p id="status" class="status">No trip loaded.</p>
-        <div id="itinerary"></div>
-        <div class="actions">
-          <button id="approve">Approve</button>
-          <button id="reject" class="secondary">Reject</button>
-          <button id="book" class="secondary">Book approved plan</button>
-        </div>
-        <label
-          >Feedback / message
-          <textarea
-            id="feedback"
-            rows="2"
-            placeholder="Make the hotel cheaper"
-          ></textarea>
-        </label>
-        <div class="actions">
-          <button id="sendFeedback" class="secondary">Send feedback</button>
-          <button id="sendMessage" class="secondary">Continue trip</button>
-        </div>
-      </section>
+          <div class="form-grid">
+            <label class="field">
+              <span>Origin</span>
+              <input id="origin" type="text" value="Cairo" placeholder="e.g. Cairo" />
+            </label>
+            <label class="field">
+              <span>Destination</span>
+              <input id="destination" type="text" value="Rome" placeholder="e.g. Rome" />
+            </label>
+            <label class="field">
+              <span>Departure</span>
+              <input id="departure" type="date" value="2027-05-01" />
+            </label>
+            <label class="field">
+              <span>Return</span>
+              <input id="return" type="date" value="2027-05-07" />
+            </label>
+            <label class="field">
+              <span>Budget</span>
+              <input id="budget" type="number" min="1" step="any" value="1500" placeholder="1500" />
+            </label>
+            <label class="field">
+              <span>Currency</span>
+              <input id="currency" type="text" value="USD" maxlength="3" placeholder="USD" />
+            </label>
+            <label class="field">
+              <span>Travelers</span>
+              <input id="travelers" type="number" min="1" value="2" />
+            </label>
+            <label class="field field-full">
+              <span>Interests &amp; Preferences</span>
+              <input id="preferences" type="text" value="museums, local food" placeholder="museums, local food, walking tours" />
+            </label>
+            <label class="field field-full">
+              <span>Trip Notes</span>
+              <textarea id="message" rows="2" placeholder="Describe your ideal trip...">Plan my complete trip</textarea>
+            </label>
+          </div>
 
-      <section class="panel">
-        <h2>3. Preferences</h2>
-        <div class="grid">
-          <label>Key <input id="prefKey" value="pace" /></label>
-          <label>Value <input id="prefValue" value="relaxed" /></label>
-          <label>Category <input id="prefCategory" value="planning" /></label>
-        </div>
-        <div class="actions">
-          <button id="savePreference">Save preference</button>
-          <button id="loadPreferences" class="secondary">
-            Load preferences
-          </button>
-        </div>
-        <pre id="preferencesOutput"></pre>
-      </section>
+          <div class="actions">
+            <button id="createTrip" type="button" class="btn btn-primary">
+              <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M22 2L11 13"></path>
+                <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+              </svg>
+              <span>Create Trip</span>
+            </button>
+            <button id="listTrips" type="button" class="btn btn-secondary">
+              <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="8" y1="6" x2="21" y2="6"></line>
+                <line x1="8" y1="12" x2="21" y2="12"></line>
+                <line x1="8" y1="18" x2="21" y2="18"></line>
+                <line x1="3" y1="6" x2="3.01" y2="6"></line>
+                <line x1="3" y1="12" x2="3.01" y2="12"></line>
+                <line x1="3" y1="18" x2="3.01" y2="18"></line>
+              </svg>
+              <span>Load My Trips</span>
+            </button>
+          </div>
+        </section>
 
-      <section class="panel">
-        <h2>Trips</h2>
-        <pre id="tripList"></pre>
-      </section>
+        <section class="card" aria-labelledby="savedTripsHeading">
+          <div class="card-header">
+            <div class="card-title-row">
+              <h2 id="savedTripsHeading">My Trips</h2>
+              <span id="tripCountBadge" class="count-pill hidden">0</span>
+            </div>
+            <span class="card-subtitle">Select a trip to inspect or continue</span>
+          </div>
+          <div id="tripList" class="trip-list">
+            <div class="empty-state compact">
+              <p>Click <strong>Load My Trips</strong> or create a new trip to see your travel history.</p>
+            </div>
+          </div>
+        </section>
 
-      <section class="panel">
-        <h2>Output</h2>
-        <pre id="output"></pre>
+        <section class="card" aria-labelledby="preferencesHeading">
+          <div class="card-header">
+            <div class="card-title-row">
+              <span class="step-badge">3</span>
+              <h2 id="preferencesHeading">Traveler Preferences</h2>
+            </div>
+            <span class="card-subtitle">Saved defaults &amp; trip overrides</span>
+          </div>
+
+          <div class="form-grid form-grid-3">
+            <label class="field">
+              <span>Key</span>
+              <input id="prefKey" type="text" value="pace" placeholder="e.g. pace" />
+            </label>
+            <label class="field">
+              <span>Value</span>
+              <input id="prefValue" type="text" value="relaxed" placeholder="e.g. relaxed" />
+            </label>
+            <label class="field">
+              <span>Category</span>
+              <input id="prefCategory" type="text" value="planning" placeholder="planning" />
+            </label>
+          </div>
+
+          <div class="actions">
+            <button id="savePreference" type="button" class="btn btn-primary btn-sm">Save Preference</button>
+            <button id="loadPreferences" type="button" class="btn btn-secondary btn-sm">Load Preferences</button>
+          </div>
+
+          <div id="preferencesOutput" class="preferences-list">
+            <div class="empty-state compact">
+              <p>No preferences loaded yet.</p>
+            </div>
+          </div>
+        </section>
+      </aside>
+
+      <!-- Right Workspace: Status, Approval, Feedback, Itinerary, Bookings -->
+      <section class="workspace" aria-labelledby="itineraryHeading">
+        <!-- Status Banner -->
+        <div id="statusBanner" class="status-banner status-info" role="status">
+          <span id="statusIcon" class="status-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"></circle>
+              <line x1="12" y1="16" x2="12" y2="12"></line>
+              <line x1="12" y1="8" x2="12.01" y2="8"></line>
+            </svg>
+          </span>
+          <div class="status-body">
+            <strong id="statusTitle">Ready to plan</strong>
+            <p id="status">Create a new trip or load an existing one to view your itinerary.</p>
+          </div>
+        </div>
+
+        <!-- Active Trip Overview & Stepper -->
+        <section class="card" aria-labelledby="itineraryHeading">
+          <div class="workspace-top">
+            <div>
+              <div class="card-title-row">
+                <span class="step-badge">2</span>
+                <h2 id="itineraryHeading">Trip Itinerary &amp; Approval</h2>
+                <span id="versionBadge" class="version-pill hidden">v1</span>
+              </div>
+              <p id="tripMetaLine" class="card-subtitle">No active trip selected</p>
+            </div>
+            <div id="tripStatusPill" class="state-badge state-neutral hidden">Draft</div>
+          </div>
+
+          <!-- Workflow Stepper -->
+          <ol id="workflowStepper" class="stepper" aria-label="Trip progress">
+            <li data-step="planned" class="step-item">
+              <span class="step-dot"></span>
+              <span>Planned</span>
+            </li>
+            <li data-step="awaiting_approval" class="step-item">
+              <span class="step-dot"></span>
+              <span>Review</span>
+            </li>
+            <li data-step="decision" class="step-item">
+              <span class="step-dot"></span>
+              <span id="decisionStepLabel">Approval</span>
+            </li>
+            <li data-step="booked" class="step-item">
+              <span class="step-dot"></span>
+              <span>Booked</span>
+            </li>
+          </ol>
+
+          <!-- Approval / Rejection Feedback Card -->
+          <div id="approvalBanner" class="decision-card hidden" role="region" aria-live="polite"></div>
+
+          <!-- Action Bar: Approve, Reject, Book -->
+          <div class="decision-bar">
+            <div class="actions">
+              <button id="approve" type="button" class="btn btn-success">
+                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="20 6 9 17 4 12"></polyline>
+                </svg>
+                <span>Approve Plan</span>
+              </button>
+              <button id="reject" type="button" class="btn btn-danger-outline">
+                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="18" y1="6" x2="6" y2="18"></line>
+                  <line x1="6" y1="6" x2="18" y2="18"></line>
+                </svg>
+                <span>Reject Plan</span>
+              </button>
+              <button id="book" type="button" class="btn btn-primary">
+                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="2" y="5" width="20" height="14" rx="2"></rect>
+                  <line x1="2" y1="10" x2="22" y2="10"></line>
+                </svg>
+                <span>Book Approved Plan</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Feedback & Replanning -->
+          <div class="feedback-box">
+            <label class="field field-full" for="feedback">
+              <span>Refine Plan or Add Rejection Note</span>
+              <textarea id="feedback" rows="2" placeholder="e.g. Make the hotel cheaper by 20%, or add a reason if rejecting..."></textarea>
+            </label>
+            <div class="chip-row" aria-label="Quick feedback suggestions">
+              <button type="button" class="chip" data-feedback="Make the hotel cheaper">Cheaper hotel</button>
+              <button type="button" class="chip" data-feedback="Make transport cheaper">Cheaper transport</button>
+              <button type="button" class="chip" data-feedback="Swap outdoor activities for indoor options due to rain">Indoor rain backup</button>
+            </div>
+            <div class="actions">
+              <button id="sendFeedback" type="button" class="btn btn-secondary">Send Feedback</button>
+              <button id="sendMessage" type="button" class="btn btn-ghost">Continue / Update Trip</button>
+            </div>
+            <div id="feedbackSummary" class="feedback-summary hidden"></div>
+          </div>
+        </section>
+
+        <!-- Itinerary Content (Summary, Cost, Conflicts, Days) -->
+        <div id="itinerary" class="itinerary-container">
+          <section class="card empty-state-card">
+            <div class="empty-state">
+              <div class="empty-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M17.8 19.2L16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"></path>
+                </svg>
+              </div>
+              <h3>Your itinerary will appear here</h3>
+              <p>Fill out your origin, destination, dates, and budget on the left, then click <strong>Create Trip</strong> to generate a verified day-by-day plan.</p>
+            </div>
+          </section>
+        </div>
+
+        <!-- Bookings Card -->
+        <section id="bookingsSection" class="card hidden" aria-labelledby="bookingsHeading">
+          <div class="card-header">
+            <div class="card-title-row">
+              <h2 id="bookingsHeading">Bookings &amp; Confirmations</h2>
+              <span id="bookingsBadge" class="state-badge state-success hidden">Confirmed</span>
+            </div>
+            <span class="card-subtitle">Reservations created from your approved itinerary</span>
+          </div>
+          <div id="bookingsList" class="bookings-grid"></div>
+        </section>
+
+        <!-- Collapsed Developer Debug Output (never shown by default) -->
+        <details class="debug-drawer">
+          <summary>Developer Debug Details</summary>
+          <pre id="output">No API response recorded yet.</pre>
+        </details>
       </section>
     </main>
 

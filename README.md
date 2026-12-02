@@ -146,9 +146,19 @@ $env:PYTHONPATH = "backend"
 uvicorn app.main:app --app-dir backend --reload
 ```
 
+- Web UI: `http://127.0.0.1:8000/ui/`
 - API root: `http://127.0.0.1:8000`
 - Health check: `GET http://127.0.0.1:8000/health`
 - OpenAPI docs: `http://127.0.0.1:8000/docs`
+
+On Windows, port `8000` can be reserved by Hyper-V/WSL2/Windows NAT (`WinError 10013`). If that happens, specify an alternate port such as `8080` (or `8765`):
+
+```powershell
+$env:PYTHONPATH = "backend"
+uvicorn app.main:app --app-dir backend --reload --port 8080
+```
+
+Then open `http://127.0.0.1:8080/ui/`.
 
 ### Run tests
 
