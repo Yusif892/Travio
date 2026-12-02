@@ -64,13 +64,25 @@ function formatApiError(status, body) {
 }
 
 async function api(path, options = {}, loadingLabel = "Working on your request...") {
+  if (window.location.protocol === "file:") {
+    throw new Error(
+      "This page was opened as a local file (file://). Start the FastAPI server and open http://127.0.0.1:8080/ui/ instead."
+    );
+  }
   setBusy(true);
   setStatus(loadingLabel, { variant: "loading", title: "Processing" });
   try {
-    const response = await fetch(`/api/v1${path}`, {
-      ...options,
-      headers: { ...headers(), ...(options.headers || {}) },
-    });
+    let response;
+    try {
+      response = await fetch(`/api/v1${path}`, {
+        ...options,
+        headers: { ...headers(), ...(options.headers || {}) },
+      });
+    } catch {
+      throw new Error(
+        `Cannot reach the TRAVIO API at ${window.location.origin}/api/v1${path}. Make sure uvicorn is running and open the app via the server's /ui/ URL.`
+      );
+    }
     const text = await response.text();
     let body = null;
     try {
@@ -118,13 +130,6 @@ function notify(message, variant = "info") {
   setTimeout(() => {
     toast.remove();
   }, 4200);
-}
-
-function showDebug(value) {
-  const node = $("output");
-  if (node) {
-    node.textContent = JSON.stringify(value, null, 2);
-  }
 }
 
 function el(tag, className, text) {
@@ -431,14 +436,28 @@ function renderItinerary(itinerary) {
   container.append(summaryCard);
 
   // 2. Conflicts, Unscheduled Activities, Notes
-  const conflicts = itinerary.conflicts || [];
   const unscheduled = itinerary.unscheduled || [];
+  const conflicts = (itinerary.conflicts || []).filter(
+    (c) => !(unscheduled.length > 0 && c.code === "UNSCHEDULED_ACTIVITY")
+  );
   const notes = itinerary.notes || [];
+
+  const CONFLICT_LABELS = {
+    BUDGET_EXCEEDED: "Over Budget",
+    OVERLAP: "Schedule Overlap",
+    OUTSIDE_OPENING_HOURS: "Outside Opening Hours",
+    INSUFFICIENT_TRAVEL: "Tight Travel Time",
+    MIN_CONNECTION: "Short Connection",
+    LODGING_NOT_COVERING: "Lodging Gap",
+    CURRENCY_MISMATCH: "Currency Mismatch",
+    UNSCHEDULED_ACTIVITY: "Unscheduled Activity",
+    MISSING_DATA: "Missing Details",
+  };
 
   if (conflicts.length > 0 || unscheduled.length > 0 || notes.length > 0) {
     const alertsCard = el("section", "card");
     const hdr = el("div", "card-header");
-    hdr.append(el("h2", null, "Checks & Scheduling Notes"));
+    hdr.append(el("h2", null, "Trip Notes & Alerts"));
     alertsCard.append(hdr);
 
     const list = el("div", "alert-list");
@@ -446,24 +465,23 @@ function renderItinerary(itinerary) {
       const sev = String(c.severity || "warning").toLowerCase();
       const item = el("div", `alert-item ${sev === "error" ? "alert-error" : "alert-warning"}`);
       const body = el("div");
-      body.append(
-        el("strong", null, `${String(c.code || "CONFLICT").replace(/_/g, " ")}: `),
-        document.createTextNode(c.message || "")
-      );
+      const label = CONFLICT_LABELS[c.code] || formatStatusLabel(String(c.code || "Alert").toLowerCase());
+      body.append(el("strong", null, `${label}: `), document.createTextNode(c.message || ""));
       item.append(body);
       if (c.day) item.append(el("span", "tag", formatDateLabel(c.day, false)));
       list.append(item);
     }
 
-    for (const u of unscheduled) {
+    if (unscheduled.length > 0) {
       const item = el("div", "alert-item alert-warning");
       const body = el("div");
+      const names = unscheduled.map((u) => u.title).join(", ");
+      const reason = unscheduled[0]?.reason || "Could not fit within your daily schedule.";
       body.append(
-        el("strong", null, `Unscheduled — ${u.title}: `),
-        document.createTextNode(u.reason || "Could not fit into available slots.")
+        el("strong", null, `${unscheduled.length} Unscheduled Activit${unscheduled.length === 1 ? "y" : "ies"}: `),
+        document.createTextNode(`${names} — ${reason}`)
       );
       item.append(body);
-      if (u.day) item.append(el("span", "tag", formatDateLabel(u.day, false)));
       list.append(item);
     }
 
@@ -668,24 +686,32 @@ function renderFeedbackSummary(result) {
   }
 
   const isClarification = Boolean(result.needs_clarification);
+  const changedCount = Array.isArray(result.changed_days) ? result.changed_days.length : 0;
   box.className = `feedback-summary${isClarification ? " is-clarification" : ""}`;
 
   const header = el("div", "feedback-summary-header");
   const intent = result.intent || {};
+  const titleText = isClarification
+    ? "Clarification Needed"
+    : changedCount > 0
+      ? `Feedback Applied (${formatStatusLabel(intent.action || "updated")} → ${formatStatusLabel(intent.target || "itinerary")})`
+      : `Feedback Reviewed (${formatStatusLabel(intent.action || "note")} → ${formatStatusLabel(intent.target || "itinerary")})`;
+  const badgeClass = isClarification ? "state-warning" : changedCount > 0 ? "state-success" : "state-info";
+  const badgeText = isClarification ? "Needs Details" : changedCount > 0 ? "Replanned" : "No Changes";
   header.append(
-    el(
-      "strong",
-      null,
-      isClarification
-        ? "Clarification Needed"
-        : `Feedback Applied (${formatStatusLabel(intent.action || "updated")} → ${formatStatusLabel(intent.target || "itinerary")})`
-    ),
-    el("span", `state-badge ${isClarification ? "state-warning" : "state-success"}`, isClarification ? "Needs Details" : "Replanned")
+    el("strong", null, titleText),
+    el("span", `state-badge ${badgeClass}`, badgeText)
   );
   box.append(header);
 
   if (result.clarification) {
     box.append(el("p", null, result.clarification));
+  }
+
+  if (Array.isArray(result.notes) && result.notes.length > 0) {
+    for (const note of result.notes) {
+      box.append(el("p", null, note));
+    }
   }
 
   const tags = el("div", "feedback-tags");
@@ -731,7 +757,6 @@ async function loadTripDetail() {
   }
   renderBookings(detail.bookings || []);
   renderTripHeader(detail);
-  showDebug(detail);
 
   const s = String(detail.status || "").toLowerCase();
   if (s === "approved") {
@@ -764,15 +789,53 @@ async function refreshPreferences() {
   return entries;
 }
 
+function validateTripDates(req) {
+  const today = new Date();
+  const yyyy = today.getFullYear();
+  const mm = String(today.getMonth() + 1).padStart(2, "0");
+  const dd = String(today.getDate()).padStart(2, "0");
+  const todayIso = `${yyyy}-${mm}-${dd}`;
+
+  if (req.departure_date && req.departure_date < todayIso) {
+    throw new Error(`Departure date (${req.departure_date}) cannot be in the past. Choose ${todayIso} or later.`);
+  }
+  if (req.return_date && req.return_date < todayIso) {
+    throw new Error(`Return date (${req.return_date}) cannot be in the past. Choose ${todayIso} or later.`);
+  }
+  if (req.departure_date && req.return_date && req.return_date < req.departure_date) {
+    throw new Error("Return date must be on or after the departure date.");
+  }
+}
+
+function initDateBounds() {
+  const today = new Date();
+  const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  const dep = $("departure");
+  const ret = $("return");
+  if (dep) {
+    dep.min = todayIso;
+    dep.addEventListener("change", () => {
+      if (ret) ret.min = dep.value && dep.value >= todayIso ? dep.value : todayIso;
+    });
+  }
+  if (ret) {
+    ret.min = dep && dep.value >= todayIso ? dep.value : todayIso;
+  }
+}
+
+initDateBounds();
+
 $("createTrip").addEventListener("click", async () => {
   try {
+    const req = requestBody();
+    validateTripDates(req);
     $("feedbackSummary").className = "feedback-summary hidden";
     const created = await api(
       "/trips",
       {
         method: "POST",
         body: JSON.stringify({
-          request: requestBody(),
+          request: req,
           message: $("message").value,
           user_id: $("userId").value.trim() || null,
         }),
@@ -780,7 +843,6 @@ $("createTrip").addEventListener("click", async () => {
       "Planning your trip across transport, lodging, and experiences..."
     );
     tripId = created.trip_id;
-    showDebug(created);
 
     if (created.status === "accepted") {
       await loadTripDetail();
@@ -812,7 +874,6 @@ $("createTrip").addEventListener("click", async () => {
   } catch (error) {
     setStatus(error.message, { variant: "error", title: "Could Not Create Trip" });
     notify(error.message, "error");
-    showDebug({ error: error.message });
   }
 });
 
@@ -847,7 +908,6 @@ $("approve").addEventListener("click", async () => {
       },
       "Recording your approval..."
     );
-    showDebug(approval);
     await loadTripDetail();
     notify(`Itinerary v${approval.itinerary_version} approved!`, "success");
   } catch (error) {
@@ -872,7 +932,6 @@ $("reject").addEventListener("click", async () => {
       },
       "Recording rejection..."
     );
-    showDebug(approval);
     await loadTripDetail();
     notify(`Itinerary v${approval.itinerary_version} rejected.`, "error");
   } catch (error) {
@@ -885,7 +944,6 @@ $("book").addEventListener("click", async () => {
   try {
     if (!tripId) throw new Error("Create or load a trip first.");
     const booking = await api(`/trips/${tripId}/bookings`, { method: "POST" }, "Confirming bookings...");
-    showDebug(booking);
     await loadTripDetail();
     if (booking.status === "confirmed" && !booking.partial) {
       notify("All reservations confirmed!", "success");
@@ -914,7 +972,6 @@ $("sendFeedback").addEventListener("click", async () => {
       },
       "Replanning affected parts of your itinerary..."
     );
-    showDebug(result);
     renderFeedbackSummary(result);
 
     if (result.needs_clarification) {
@@ -923,9 +980,13 @@ $("sendFeedback").addEventListener("click", async () => {
         title: "Clarification Needed",
       });
       notify("Clarification needed before replanning.", "warning");
-    } else {
+    } else if (Array.isArray(result.changed_days) && result.changed_days.length > 0) {
       await loadTripDetail();
       notify("Itinerary updated based on your feedback!", "success");
+    } else {
+      const note = (result.notes && result.notes[0]) || "No itinerary changes were needed.";
+      setStatus(note, { variant: "info", title: "Feedback Reviewed" });
+      notify(note, "info");
     }
   } catch (error) {
     setStatus(error.message, { variant: "error", title: "Feedback Failed" });
@@ -936,16 +997,17 @@ $("sendFeedback").addEventListener("click", async () => {
 $("sendMessage").addEventListener("click", async () => {
   try {
     if (!tripId) throw new Error("Create or load a trip first.");
+    const req = requestBody();
+    validateTripDates(req);
     const message = $("feedback").value.trim() || "Update my trip";
     const result = await api(
       `/trips/${tripId}/messages`,
       {
         method: "POST",
-        body: JSON.stringify({ message, request: requestBody() }),
+        body: JSON.stringify({ message, request: req }),
       },
       "Updating your trip..."
     );
-    showDebug(result);
     if (result.status === "accepted") {
       await loadTripDetail();
       notify("Trip updated!", "success");
@@ -978,7 +1040,6 @@ $("savePreference").addEventListener("click", async () => {
       },
       "Saving preference..."
     );
-    showDebug(entry);
     await refreshPreferences();
     setStatus(`Saved preference "${entry.key}".`, { variant: "success", title: "Preference Saved" });
     notify(`Preference "${entry.key}" saved.`, "success");

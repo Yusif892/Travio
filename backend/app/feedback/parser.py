@@ -45,6 +45,15 @@ ACTION_PATTERNS: tuple[tuple[FeedbackAction, re.Pattern[str]], ...] = (
         re.compile(r"\b(upgrade|nicer|better|premium|luxury|comfortable)\b"),
     ),
     (
+        FeedbackAction.CLEAR_DAY,
+        re.compile(
+            r"\b(free\s+day|rest\s+day|no\s+activities|no\s+plans|"
+            r"nothing\s+scheduled|keep\s+.*\bfree\b|leave\s+.*\bfree\b|"
+            r"clear\s+(?:all\s+)?(?:activities|day)|remove\s+all\s+activities|"
+            r"empty\s+day)\b"
+        ),
+    ),
+    (
         FeedbackAction.CANCEL,
         re.compile(r"\b(cancel|remove|drop|skip|delete|don't want|do not want)\b"),
     ),
@@ -73,6 +82,9 @@ RATING_PATTERN = re.compile(r"(\d+(?:\.\d+)?)\s*(?:/|out of)\s*(5|10)\b")
 STARS_PATTERN = re.compile(r"(\d+)\s*stars?\b")
 PERCENT_PATTERN = re.compile(r"(\d+(?:\.\d+)?)\s*%")
 DATE_PATTERN = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
+DAY_INDEX_PATTERN = re.compile(
+    r"\b(?:day\s*#?\s*(\d{1,2})|(\d{1,2})(?:st|nd|rd|th)\s+day)\b", re.IGNORECASE
+)
 ITEM_PATTERN = re.compile(r"\bitem(?:\s*id)?\s*[:#]?\s*([A-Za-z0-9_:-]+)", re.IGNORECASE)
 
 
@@ -128,6 +140,18 @@ def _detect_date(text: str) -> date | None:
         return None
 
 
+def _detect_day_index(text: str) -> int | None:
+    match = DAY_INDEX_PATTERN.search(text)
+    if not match:
+        return None
+    raw = match.group(1) or match.group(2)
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return None
+    return value if 1 <= value <= 31 else None
+
+
 def _detect_item_id(text: str) -> str | None:
     match = ITEM_PATTERN.search(text)
     return match.group(1) if match else None
@@ -154,12 +178,17 @@ def parse_feedback(
     percentage = _detect_percentage(lowered)
     rating = _detect_rating(lowered)
     target_date = _detect_date(lowered)
+    target_day_index = _detect_day_index(lowered)
     item_id = _detect_item_id(text)
 
+    if action is FeedbackAction.CLEAR_DAY and target is FeedbackTarget.UNKNOWN:
+        target = FeedbackTarget.EXPERIENCE
     if action is FeedbackAction.RATING and target is FeedbackTarget.UNKNOWN:
         target = FeedbackTarget.ITINERARY
     if action is FeedbackAction.WEATHER and target is FeedbackTarget.UNKNOWN:
         target = FeedbackTarget.EXPERIENCE
+    if action is FeedbackAction.PACE and target is FeedbackTarget.UNKNOWN:
+        target = FeedbackTarget.ITINERARY
 
     if action is FeedbackAction.CHEAPER and percentage is None:
         percentage = Decimal("0.20")
@@ -194,6 +223,7 @@ def parse_feedback(
         percentage=percentage,
         rating=rating,
         target_date=target_date,
+        target_day_index=target_day_index,
         item_id=item_id,
         raw_text=text,
     )

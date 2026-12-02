@@ -224,7 +224,19 @@ def _interest_score(option: Any, interests: Sequence[str]) -> int:
     if not interests:
         return 0
     haystack = f"{get_value(option, 'name', '')} {get_value(option, 'category', '')}".lower()
-    return 1 if any(interest.lower() in haystack for interest in interests) else 0
+    score = 0
+    for raw in interests:
+        token = raw.strip().lower()
+        if not token:
+            continue
+        stem = token[:-1] if len(token) > 4 and token.endswith("s") else token
+        if token in haystack or (len(stem) >= 4 and stem in haystack):
+            score += 1
+        elif token == "shopping" and any(k in haystack for k in ("shop", "mall", "boutique", "market", "bazaar")):
+            score += 1
+        elif token in ("food", "local food", "dining") and any(k in haystack for k in ("food", "restaurant", "dining", "cooking", "bakery")):
+            score += 1
+    return score
 
 
 def _make_transport_item(option: Any, settings: PlannerSettings, suffix: str = "") -> ScheduledItem:
@@ -501,7 +513,7 @@ def build_schedule(planning: PlanningInput) -> ScheduleResult:
                         back = travel_minutes(point, next_fixed_location, settings.speed_kmh)
                         if activity_end + timedelta(minutes=back) > next_fixed.start:
                             continue
-                    rank = (travel, -_interest_score(option, settings.interests), str(get_value(option, "id")))
+                    rank = (-_interest_score(option, settings.interests), travel, str(get_value(option, "id")))
                     if best is None or rank < best[0]:
                         best = (rank, option, activity_start, duration)
                 if best is None:
@@ -515,16 +527,20 @@ def build_schedule(planning: PlanningInput) -> ScheduleResult:
                 cursor = item.end
                 location = item.location
 
-        for option in remaining:
-            result.unscheduled.append(
-                UnscheduledActivity(
-                    source_id=str(get_value(option, "id")),
-                    title=str(get_value(option, "name", "Activity")),
-                    reason="No feasible slot within opening hours, pace limit, or travel time.",
-                    day=current_day,
-                )
-            )
         planned_day.items.sort(key=lambda item: (item.start, item.end, item.item_id))
+
+    for option in candidates:
+        result.unscheduled.append(
+            UnscheduledActivity(
+                source_id=str(get_value(option, "id")),
+                title=str(get_value(option, "name", "Activity")),
+                reason=(
+                    f"Could not fit within your daily pace limit ({settings.pace_limit} activities/day), "
+                    "opening hours, or travel time across the trip."
+                ),
+                day=None,
+            )
+        )
 
     result.days = [day_map[current] for current in dates]
     return result
