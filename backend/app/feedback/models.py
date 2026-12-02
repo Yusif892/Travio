@@ -12,6 +12,7 @@ class FeedbackAction(str, Enum):
     CHEAPER = "cheaper"
     UPGRADE = "upgrade"
     CANCEL = "cancel"
+    CLEAR_DAY = "clear_day"
     ADD = "add"
     MOVE = "move"
     PACE = "pace"
@@ -51,6 +52,7 @@ class FeedbackIntent(BaseModel):
     percentage: Decimal | None = None
     rating: int | None = None
     target_date: date | None = None
+    target_day_index: int | None = None
     item_id: str | None = None
     raw_text: str = ""
 

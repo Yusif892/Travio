@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>TRAVIO — Smart Travel Planner</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
@@ -12,12 +13,7 @@
     <header class="site-header">
       <div class="header-inner">
         <div class="brand">
-          <div class="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="10"></circle>
-              <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"></polygon>
-            </svg>
-          </div>
+          <img src="favicon.svg" alt="" class="brand-mark" aria-hidden="true" />
           <div>
             <h1>TRAVIO</h1>
             <p class="brand-tagline">Plan, verify, approve, and book your journey</p>
@@ -242,12 +238,15 @@
           <div class="feedback-box">
             <label class="field field-full" for="feedback">
               <span>Refine Plan or Add Rejection Note</span>
-              <textarea id="feedback" rows="2" placeholder="e.g. Make the hotel cheaper by 20%, or add a reason if rejecting..."></textarea>
+              <textarea id="feedback" rows="2" placeholder="Type any change: e.g. 'Change destination to Paris', 'Make it 5 days', 'Set budget to 2500', 'Prefer art &amp; food', 'Cancel City Museum', or 'Make hotel cheaper'..."></textarea>
             </label>
-            <div class="chip-row" aria-label="Quick feedback suggestions">
+            <div class="chip-row" aria-label="Example refinement prompts">
+              <button type="button" class="chip" data-feedback="Change destination to Paris">Switch to Paris</button>
+              <button type="button" class="chip" data-feedback="Make it a 5-day trip">5-day duration</button>
+              <button type="button" class="chip" data-feedback="Set budget to 2500">Budget 2500</button>
+              <button type="button" class="chip" data-feedback="Make it more relaxed">Relaxed pace</button>
               <button type="button" class="chip" data-feedback="Make the hotel cheaper">Cheaper hotel</button>
-              <button type="button" class="chip" data-feedback="Make transport cheaper">Cheaper transport</button>
-              <button type="button" class="chip" data-feedback="Swap outdoor activities for indoor options due to rain">Indoor rain backup</button>
+              <button type="button" class="chip" data-feedback="Swap outdoor activities for indoor options due to rain">Rain backup</button>
             </div>
             <div class="actions">
               <button id="sendFeedback" type="button" class="btn btn-secondary">Send Feedback</button>
@@ -283,12 +282,6 @@
           </div>
           <div id="bookingsList" class="bookings-grid"></div>
         </section>
-
-        <!-- Collapsed Developer Debug Output (never shown by default) -->
-        <details class="debug-drawer">
-          <summary>Developer Debug Details</summary>
-          <pre id="output">No API response recorded yet.</pre>
-        </details>
       </section>
     </main>
 

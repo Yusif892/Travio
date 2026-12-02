@@ -92,31 +92,39 @@ class Replanner:
                     return result
                 return self._cheaper_transport(itinerary, planning, intent, affected)
 
+        if intent.action is FeedbackAction.CLEAR_DAY:
+            return self._clear_day(itinerary, planning, intent, affected)
+
         if intent.action is FeedbackAction.CANCEL and intent.target is FeedbackTarget.EXPERIENCE:
             return self._cancel_activity(itinerary, planning, intent, affected)
 
         if intent.action is FeedbackAction.WEATHER:
             return self._weather_swap(itinerary, planning, intent, affected)
 
-        if intent.action in (FeedbackAction.ADD, FeedbackAction.MOVE, FeedbackAction.PACE):
+        if intent.action is FeedbackAction.ADD:
+            return self._add_activity(itinerary, planning, intent, affected)
+
+        if intent.action is FeedbackAction.PACE:
+            return self._adjust_pace(itinerary, planning, intent, affected)
+
+        if intent.action is FeedbackAction.MOVE:
             return self._unchanged(
                 itinerary,
                 intent,
-                notes=[f"The {intent.action.value} request needs a concrete target before replanning."],
+                notes=["Specify the item and target date (YYYY-MM-DD) to reschedule it."],
                 needs_clarification=True,
-                clarification=(
-                    "Which day and item should I change, and should the trip be more relaxed or more packed?"
-                    if intent.action is FeedbackAction.PACE
-                    else "Which day and activity should I add or move?"
-                ),
+                clarification="Which day and activity should I move?",
             )
 
         if intent.action is FeedbackAction.UPGRADE:
-            return self._unchanged(
-                itinerary,
-                intent,
-                notes=["Upgrade feedback is routed, but this slice supports cheaper, cancel, and weather changes."],
-            )
+            if intent.target is FeedbackTarget.ACCOMMODATION:
+                return self._upgrade_lodging(itinerary, planning, intent, affected)
+            if intent.target is FeedbackTarget.TRANSPORT:
+                return self._upgrade_transport(itinerary, planning, intent, affected)
+            result = self._upgrade_lodging(itinerary, planning, intent, affected)
+            if result.changed_days:
+                return result
+            return self._upgrade_transport(itinerary, planning, intent, affected)
 
         return self._unchanged(itinerary, intent, notes=["No applicable change was found."])
 
@@ -320,12 +328,98 @@ class Replanner:
         result.verification_failures = failures
         return result
 
+    def _upgrade_transport(
+        self,
+        itinerary: Itinerary,
+        planning: PlanningInput,
+        intent: FeedbackIntent,
+        affected: list[str],
+    ) -> ReplanResult:
+        days = [day.model_copy(deep=True) for day in itinerary.days]
+        used = {
+            item.source_id
+            for day in itinerary.days
+            for item in day.items
+            if item.kind is ItemKind.TRANSPORT
+        }
+        replacements: list[ScheduledItem] = []
+        changed: set[date] = set()
+
+        for day in days:
+            for index, item in enumerate(day.items):
+                if item.kind is not ItemKind.TRANSPORT:
+                    continue
+                candidates = []
+                for option in planning.transport:
+                    option_id = str(get_value(option, "id"))
+                    if option_id in used:
+                        continue
+                    depart_at = get_value(option, "depart_at", None)
+                    if depart_at is None or depart_at.date() != item.start.date():
+                        continue
+                    price = get_value(option, "price", None)
+                    if price is None:
+                        continue
+                    total_amount, _, _ = item_amount(
+                        ItemKind.TRANSPORT, price, self._travelers(planning)
+                    )
+                    if total_amount > item.amount:
+                        candidates.append((total_amount, option_id, option))
+                if not candidates:
+                    continue
+                _, new_id, chosen = max(candidates, key=lambda entry: (entry[0], entry[1]))
+                replacement = self._replace_transport_item(item, chosen, planning)
+                day.items[index] = replacement
+                used.add(new_id)
+                replacements.append(replacement)
+                changed.add(day.date)
+
+        if not replacements:
+            return self._unchanged(
+                itinerary,
+                intent,
+                notes=["No higher-tier transport option was available to upgrade to."],
+            )
+        reverified, failures = self._verify(replacements)
+        if failures:
+            return self._unchanged(
+                itinerary,
+                intent,
+                notes=["Transport upgrade was not applied because verification failed."],
+            )
+        result = self._finalize(itinerary, days, planning, changed)
+        result.affected_task_ids = affected
+        result.reverified_item_ids = reverified
+        result.verification_failures = failures
+        result.notes = ["Upgraded transport to a higher-tier verified option."]
+        return result
+
     def _cheaper_lodging(
         self,
         itinerary: Itinerary,
         planning: PlanningInput,
         intent: FeedbackIntent,
         affected: list[str],
+    ) -> ReplanResult:
+        return self._swap_lodging(itinerary, planning, intent, affected, upgrade=False)
+
+    def _upgrade_lodging(
+        self,
+        itinerary: Itinerary,
+        planning: PlanningInput,
+        intent: FeedbackIntent,
+        affected: list[str],
+    ) -> ReplanResult:
+        return self._swap_lodging(itinerary, planning, intent, affected, upgrade=True)
+
+    def _swap_lodging(
+        self,
+        itinerary: Itinerary,
+        planning: PlanningInput,
+        intent: FeedbackIntent,
+        affected: list[str],
+        *,
+        upgrade: bool,
     ) -> ReplanResult:
         current_sources = {
             item.source_id
@@ -349,17 +443,25 @@ class Replanner:
             if option_id in current_sources:
                 continue
             total = self._lodging_total(option, planning)
-            if total is not None and total <= cap:
+            if total is None:
+                continue
+            if (upgrade and total > current_total) or (not upgrade and total <= cap):
                 candidates.append((total, option_id, option))
         if not candidates:
             return self._unchanged(
                 itinerary,
                 intent,
                 notes=[
-                    f"No lodging option at or below {cap} {itinerary.currency} was found."
+                    "No higher-tier lodging option was available to upgrade to."
+                    if upgrade
+                    else f"No lodging option at or below {cap} {itinerary.currency} was found."
                 ],
             )
-        _, new_id, option = min(candidates, key=lambda entry: (entry[0], entry[1]))
+        _, new_id, option = (
+            max(candidates, key=lambda entry: (entry[0], entry[1]))
+            if upgrade
+            else min(candidates, key=lambda entry: (entry[0], entry[1]))
+        )
         total = self._lodging_total(option, planning)
         amount, unit, is_estimate = item_amount(ItemKind.LODGING, total, 1)
         new_name = str(get_value(option, "name", "Lodging"))
@@ -559,7 +661,8 @@ class Replanner:
         option_by_id = {
             str(get_value(option, "id")): option for option in planning.experiences
         }
-        target_dates = {intent.target_date} if intent.target_date else {
+        target_date = self._resolve_target_date(itinerary, intent)
+        target_dates = {target_date} if target_date else {
             day.date for day in itinerary.days
         }
         days = [day.model_copy(deep=True) for day in itinerary.days]
@@ -612,4 +715,178 @@ class Replanner:
         result.reverified_item_ids = reverified
         result.verification_failures = failures
         result.notes = ["Outdoor activities were swapped for verified indoor alternatives."]
+        return result
+
+    def _add_activity(
+        self,
+        itinerary: Itinerary,
+        planning: PlanningInput,
+        intent: FeedbackIntent,
+        affected: list[str],
+    ) -> ReplanResult:
+        from datetime import datetime, time
+
+        unused = self._unused_experiences(itinerary, planning)
+        if not unused:
+            return self._unchanged(
+                itinerary,
+                intent,
+                notes=["All available activities are already scheduled in this itinerary."],
+            )
+
+        words = [
+            word for word in intent.raw_text.lower().replace("'", " ").split()
+            if len(word) > 3 and word not in STOPWORDS
+        ]
+        if words:
+            unused = sorted(
+                unused,
+                key=lambda opt: sum(
+                    1 for w in words
+                    if w in f"{get_value(opt, 'name', '')} {get_value(opt, 'category', '')}".lower()
+                ),
+                reverse=True,
+            )
+
+        days = [day.model_copy(deep=True) for day in itinerary.days]
+        if not days:
+            return self._unchanged(itinerary, intent, notes=["No days available in the itinerary."])
+
+        target_date = self._resolve_target_date(itinerary, intent)
+        candidate_days = (
+            [day for day in days if day.date == target_date]
+            if target_date
+            else sorted(days, key=lambda d: (d.activity_count(), d.date))
+        )
+        if not candidate_days:
+            return self._unchanged(
+                itinerary,
+                intent,
+                notes=[f"Requested day was not found in this {len(days)}-day itinerary."],
+            )
+
+        for target_day in candidate_days:
+            last_end = max(
+                (item.end for item in target_day.items if item.kind is not ItemKind.LODGING),
+                default=datetime.combine(target_day.date, time(10, 0)),
+            )
+            slot_start = max(last_end + timedelta(minutes=30), datetime.combine(target_day.date, time(10, 0)))
+            for option in unused:
+                candidate = self._build_activity(option, slot_start, planning)
+                if candidate.end.date() != target_day.date or candidate.end.hour >= 22:
+                    continue
+                ids, failures = self._verify([candidate])
+                if failures:
+                    continue
+                target_day.items.append(candidate)
+                target_day.items.sort(key=lambda item: (item.start, item.end, item.item_id))
+                result = self._finalize(itinerary, days, planning, {target_day.date})
+                result.affected_task_ids = affected
+                result.reverified_item_ids = ids
+                result.notes = [f"Added '{candidate.title}' on {target_day.date.isoformat()}."]
+                return result
+
+        return self._unchanged(
+            itinerary,
+            intent,
+            notes=["No open time slot was available to add another verified activity."],
+        )
+
+    def _adjust_pace(
+        self,
+        itinerary: Itinerary,
+        planning: PlanningInput,
+        intent: FeedbackIntent,
+        affected: list[str],
+    ) -> ReplanResult:
+        lowered = intent.raw_text.lower()
+        want_packed = any(tok in lowered for tok in ("packed", "faster", "more", "busy"))
+        if want_packed:
+            return self._add_activity(itinerary, planning, intent, affected)
+
+        days = [day.model_copy(deep=True) for day in itinerary.days]
+        target_date = self._resolve_target_date(itinerary, intent)
+        changed: set[date] = set()
+        removed_titles: list[str] = []
+        for day in days:
+            if target_date and day.date != target_date:
+                continue
+            activities = [item for item in day.items if item.kind is ItemKind.ACTIVITY]
+            if len(activities) >= 2:
+                to_remove = activities[-1]
+                day.items = [item for item in day.items if item.item_id != to_remove.item_id]
+                changed.add(day.date)
+                removed_titles.append(to_remove.title)
+
+        if not changed:
+            return self._unchanged(
+                itinerary,
+                intent,
+                notes=["The itinerary is already at a relaxed pace (at most 1 activity per day)."],
+            )
+
+        result = self._finalize(itinerary, days, planning, changed)
+        result.affected_task_ids = affected
+        result.notes = [
+            f"Relaxed the schedule by removing {len(removed_titles)} activity item(s): {', '.join(removed_titles)}."
+        ]
+        return result
+
+    def _resolve_target_date(self, itinerary: Itinerary, intent: FeedbackIntent) -> date | None:
+        if intent.target_date is not None:
+            return intent.target_date
+        if intent.target_day_index is not None:
+            idx = intent.target_day_index - 1
+            if 0 <= idx < len(itinerary.days):
+                return itinerary.days[idx].date
+        return None
+
+    def _clear_day(
+        self,
+        itinerary: Itinerary,
+        planning: PlanningInput,
+        intent: FeedbackIntent,
+        affected: list[str],
+    ) -> ReplanResult:
+        target_date = self._resolve_target_date(itinerary, intent)
+        if target_date is None:
+            if intent.target_day_index is not None:
+                return self._unchanged(
+                    itinerary,
+                    intent,
+                    notes=[f"Day {intent.target_day_index} is outside this {len(itinerary.days)}-day trip."],
+                )
+            return self._unchanged(
+                itinerary,
+                intent,
+                notes=["Please specify which day you want to keep free (for example, 'Make Day 3 a free day')."],
+                needs_clarification=True,
+                clarification="Which day should be a free day with no activities?",
+            )
+
+        days = [day.model_copy(deep=True) for day in itinerary.days]
+        target_day = next((day for day in days if day.date == target_date), None)
+        if target_day is None:
+            return self._unchanged(
+                itinerary,
+                intent,
+                notes=[f"Day {target_date.isoformat()} was not found in the itinerary."],
+            )
+
+        removed = [item.title for item in target_day.items if item.kind is ItemKind.ACTIVITY]
+        if not removed:
+            return self._unchanged(
+                itinerary,
+                intent,
+                notes=[f"{target_date.isoformat()} already has no scheduled activities."],
+            )
+
+        target_day.items = [item for item in target_day.items if item.kind is not ItemKind.ACTIVITY]
+        result = self._finalize(itinerary, days, planning, {target_date})
+        result.affected_task_ids = affected
+        day_num = next((i + 1 for i, d in enumerate(days) if d.date == target_date), None)
+        label = f"Day {day_num} ({target_date.isoformat()})" if day_num else target_date.isoformat()
+        result.notes = [
+            f"Cleared {len(removed)} activity item(s) on {label}: {', '.join(removed)}. It is now a free day."
+        ]
         return result
