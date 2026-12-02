@@ -7,6 +7,7 @@ from app.domain.enums import TaskAgent
 from app.domain.schemas import PlanningTask, TripRecord, TripRequest, WorkflowError
 from app.domain.state import TravelState
 from app.services.orchestration import OUTPUT_FIELD, PlanningOrchestrator
+from app.services.planning import plan_trip
 
 
 def build_workflow(orchestrator: PlanningOrchestrator) -> Any:
@@ -86,4 +87,11 @@ async def run_planning_graph(record: TripRecord, orchestrator: PlanningOrchestra
     record.lodging_options = final.get("lodging_options", [])
     record.experience_options = final.get("experience_options", [])
     record.errors = [WorkflowError.model_validate(error) for error in final.get("errors", [])]
+
+    # The planner runs after the fan-out join so it can see every selected
+    # domain's results. Failures are state, never an exception to the caller.
+    try:
+        plan_trip(record)
+    except Exception as exc:  # noqa: BLE001 - planner errors become workflow errors
+        record.errors.append(WorkflowError(code="planner_failed", message=str(exc)))
     return record

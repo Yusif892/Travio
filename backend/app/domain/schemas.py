@@ -18,11 +18,20 @@ class TripRequest(BaseModel):
     budget: Decimal | None = Field(default=None, gt=0)
     travelers: int | None = Field(default=None, gt=0)
     preferences: list[str] = Field(default_factory=list)
+    currency: str = "USD"
 
     @field_validator("origin", "destination")
     @classmethod
     def strip_locations(cls, value: str | None) -> str | None:
         return value.strip() if value else None
+
+    @field_validator("currency")
+    @classmethod
+    def normalize_currency(cls, value: str) -> str:
+        text = (value or "").strip().upper()
+        if len(text) != 3 or not text.isalpha():
+            raise ValueError("currency must be a 3-letter ISO code")
+        return text
 
     def missing_fields(self) -> list[str]:
         required = {
