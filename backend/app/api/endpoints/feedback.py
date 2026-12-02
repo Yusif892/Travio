@@ -18,6 +18,7 @@ from app.feedback.replanner import Replanner
 from app.feedback.request_patch import extract_trip_patch
 from app.feedback.service import FeedbackService
 from app.graph.workflow import run_planning_graph
+from app.planner.llm import groq_llm
 from app.planner.models import Itinerary
 from app.planner.utils import get_value
 from app.planner.validation import PlanningValidationError
@@ -140,7 +141,10 @@ async def submit_feedback(
 
     try:
         planning = planning_input_from_state(state)
-        service = FeedbackService(replanner=Replanner(verifier=verifier))
+        service = FeedbackService(
+            replanner=Replanner(verifier=verifier),
+            parser_llm=groq_llm(),
+        )
         result = service.handle(
             itinerary=itinerary, planning=planning, message=payload.message
         )

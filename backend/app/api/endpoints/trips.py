@@ -1,12 +1,13 @@
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.api.deps import (
     TripRepository,
     get_approval_store,
     get_booking_store,
+    get_preference_store,
     get_trip_repository,
     get_trip_store,
 )
@@ -26,6 +27,8 @@ from app.graph.workflow import run_planning_graph
 from app.planner.models import Itinerary
 from app.services.guardrails import evaluate_intake
 from app.services.orchestration import planning_orchestrator
+from app.services.planning import plan_trip, planning_input_from_record
+from app.verification.service import verification_to_dict, verify_plan
 
 router = APIRouter(prefix="/trips", tags=["trips"])
 
@@ -34,6 +37,19 @@ TripStore = Annotated[Any, Depends(get_trip_store)]
 TripRepositoryDep = Annotated[TripRepository, Depends(get_trip_repository)]
 ApprovalStore = Annotated[Any, Depends(get_approval_store)]
 BookingStore = Annotated[Any, Depends(get_booking_store)]
+PreferenceStore = Annotated[Any, Depends(get_preference_store)]
+
+
+def _load_saved_preferences(
+    preferences: Any, user_id: str | None, trip_id: UUID
+) -> list[Any]:
+    """Load global user preferences plus per-trip overrides (trip overrides global)."""
+    merged: dict[str, Any] = {}
+    for entry in preferences.list(user_id, None):
+        merged[entry.key] = entry
+    for entry in preferences.list(user_id, trip_id):
+        merged[entry.key] = entry
+    return list(merged.values())
 
 
 def _merge_request(existing: TripRequest, update: TripRequest) -> TripRequest:
@@ -65,10 +81,13 @@ def _persist_after_planning(record: TripRecord, repository: TripRepository) -> N
 @router.post("", response_model=TripResponse, status_code=status.HTTP_201_CREATED)
 async def create_trip(
     payload: TripCreateRequest,
+    user: CurrentUser,
     store: TripStore,
     repository: TripRepositoryDep,
+    preferences: PreferenceStore,
 ) -> TripResponse:
-    record = TripRecord(user_id=payload.user_id, trip_request=payload.request)
+    owner = user or payload.user_id
+    record = TripRecord(user_id=owner, trip_request=payload.request)
     if payload.message:
         record.messages.append({"role": "user", "content": payload.message})
     decision = evaluate_intake(record.trip_request, payload.message)
@@ -77,7 +96,10 @@ async def create_trip(
     # row when it stores the first itinerary version.
     store.create(record)
     if decision.status is IntakeStatus.ACCEPTED:
-        await run_planning_graph(record, planning_orchestrator)
+        saved_prefs = _load_saved_preferences(preferences, owner, record.trip_id)
+        await run_planning_graph(
+            record, planning_orchestrator, saved_preferences=saved_prefs
+        )
         _persist_after_planning(record, repository)
         store.save(record)
     return _response(record, decision)
@@ -127,11 +149,12 @@ def get_trip(
 async def continue_trip(
     trip_id: UUID,
     payload: TripMessageRequest,
+    user: CurrentUser,
     store: TripStore,
     repository: TripRepositoryDep,
-    x_user_id: Annotated[str | None, Header()] = None,
+    preferences: PreferenceStore,
 ) -> TripResponse:
-    record = store.get(trip_id, x_user_id)
+    record = store.get(trip_id, user)
     if not record:
         raise HTTPException(status_code=404, detail="Trip not found")
     record.messages.append({"role": "user", "content": payload.message})
@@ -142,12 +165,30 @@ async def continue_trip(
     decision = evaluate_intake(record.trip_request, payload.message)
 
     if decision.status is IntakeStatus.ACCEPTED:
-        # Retry failures directly; otherwise map explicit feedback to only the
-        # named planning domain so successful unrelated results remain intact.
-        if any(task.status.value == "failed" for task in record.tasks):
-            await planning_orchestrator.run(record, retry_only=True)
-        elif record.tasks:
-            await planning_orchestrator.rerun_changed_domains(record, payload.message)
+        saved_prefs = _load_saved_preferences(
+            preferences, record.user_id or user, record.trip_id
+        )
+        # If the trip was previously in clarification_needed (no tasks yet),
+        # run the full planning graph now that all required fields are present.
+        if not record.tasks:
+            await run_planning_graph(
+                record, planning_orchestrator, saved_preferences=saved_prefs
+            )
+        else:
+            if any(task.status.value == "failed" for task in record.tasks):
+                await planning_orchestrator.run(record, retry_only=True)
+            else:
+                await planning_orchestrator.rerun_changed_domains(record, payload.message)
+            try:
+                itinerary = plan_trip(record, saved_preferences=saved_prefs)
+                if itinerary is not None:
+                    result = verify_plan(
+                        itinerary,
+                        planning_input_from_record(record, saved_preferences=saved_prefs),
+                    )
+                    record.verification = verification_to_dict(result)
+            except Exception as exc:  # noqa: BLE001
+                record.errors.append(WorkflowError(code="planner_failed", message=str(exc)))
         _persist_after_planning(record, repository)
 
     store.save(record)
