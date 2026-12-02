@@ -62,24 +62,41 @@ def _experience_by_id(planning: PlanningInput) -> dict[str, Any]:
     }
 
 
-def _first_window(option: Any) -> tuple[time | None, time | None]:
+def _opening_windows(option: Any) -> list[tuple[time, time]]:
     raw = get_value(option, "opening_hours", None) if option is not None else None
     if not raw:
-        return None, None
-    entry = raw[0]
-    if isinstance(entry, Mapping):
-        opens = entry.get("opens") or entry.get("open")
-        closes = entry.get("closes") or entry.get("close")
-    elif isinstance(entry, (tuple, list)) and len(entry) >= 2:
-        opens, closes = entry[0], entry[1]
+        return []
+    if isinstance(raw, Mapping):
+        entries = [raw]
+    elif (
+        isinstance(raw, (tuple, list))
+        and len(raw) >= 2
+        and not isinstance(raw[0], (Mapping, tuple, list))
+        and not isinstance(raw[1], (Mapping, tuple, list))
+    ):
+        entries = [raw]
+    elif isinstance(raw, (tuple, list)):
+        entries = raw
     else:
-        return None, None
-    try:
-        start = opens if isinstance(opens, time) else time.fromisoformat(str(opens))
-        end = closes if isinstance(closes, time) else time.fromisoformat(str(closes))
-    except ValueError:
-        return None, None
-    return start, end
+        return []
+
+    windows: list[tuple[time, time]] = []
+    for entry in entries:
+        if isinstance(entry, Mapping):
+            opens = entry.get("opens") or entry.get("open") or entry.get("start")
+            closes = entry.get("closes") or entry.get("close") or entry.get("end")
+        elif isinstance(entry, (tuple, list)) and len(entry) >= 2:
+            opens, closes = entry[0], entry[1]
+        else:
+            continue
+        try:
+            start = opens if isinstance(opens, time) else time.fromisoformat(str(opens))
+            end = closes if isinstance(closes, time) else time.fromisoformat(str(closes))
+        except (TypeError, ValueError):
+            continue
+        if end > start:
+            windows.append((start, end))
+    return windows
 
 
 def _required_diet(planning: PlanningInput) -> set[str]:
@@ -99,7 +116,7 @@ def to_check_itinerary(itinerary: PlanItinerary, planning: PlanningInput) -> Che
         previous_location = None
         for item in sorted(day.items, key=lambda entry: (entry.start, entry.end, entry.item_id)):
             option = experiences.get(item.source_id or item.item_id)
-            opens, closes = _first_window(option)
+            opening_windows = _opening_windows(option)
             travel = (
                 travel_minutes(previous_location, item.location, speed)
                 if item.kind is ItemKind.ACTIVITY
@@ -110,8 +127,7 @@ def to_check_itinerary(itinerary: PlanItinerary, planning: PlanningInput) -> Che
                     name=item.title,
                     start=item.start,
                     end=item.end,
-                    opens=opens,
-                    closes=closes,
+                    opening_windows=opening_windows,
                     cost=float(item.amount),
                     is_meal=bool(get_value(option, "is_meal", False)),
                     diet_tags={str(tag).casefold() for tag in (get_value(option, "diet_tags", ()) or ())},
@@ -171,13 +187,13 @@ def make_verifier(planning: PlanningInput):
             if item.start.date() < start or item.end.date() > end:
                 issues.append("item falls outside the trip dates")
             option = experiences.get(item.source_id or item.item_id)
-            opens, closes = _first_window(option)
-            if (
-                opens is not None
-                and closes is not None
-                and (item.start.time() < opens or item.end.time() > closes)
+            opening_windows = _opening_windows(option)
+            if opening_windows and not any(
+                item.start.time() >= opens and item.end.time() <= closes
+                for opens, closes in opening_windows
             ):
-                issues.append(f"item is outside opening hours {opens}-{closes}")
+                hours = ", ".join(f"{opens}-{closes}" for opens, closes in opening_windows)
+                issues.append(f"item is outside opening hours {hours}")
             outcomes[item.item_id] = {
                 "passed": not issues,
                 "reason": "; ".join(issues) if issues else None,

@@ -1,3 +1,4 @@
+import secrets
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -11,7 +12,7 @@ from app.api.deps import (
     get_trip_repository,
     get_trip_store,
 )
-from app.api.security import get_current_user
+from app.api.security import enforce_owner, get_current_user
 from app.domain.enums import IntakeStatus
 from app.domain.schemas import (
     TripCreateRequest,
@@ -58,10 +59,10 @@ def _merge_request(existing: TripRequest, update: TripRequest) -> TripRequest:
                           for name in TripRequest.model_fields})
 
 
-def _response(record: TripRecord, decision) -> TripResponse:
+def _response(record: TripRecord, decision, access_token: str | None = None) -> TripResponse:
     return TripResponse(trip_id=record.trip_id, thread_id=record.thread_id, status=decision.status,
                         message=decision.message, missing_fields=decision.missing_fields,
-                        tasks=record.tasks, errors=record.errors)
+                        tasks=record.tasks, errors=record.errors, access_token=access_token)
 
 
 def _persist_after_planning(record: TripRecord, repository: TripRepository) -> None:
@@ -86,7 +87,13 @@ async def create_trip(
     repository: TripRepositoryDep,
     preferences: PreferenceStore,
 ) -> TripResponse:
-    owner = user or payload.user_id
+    owner = user or (payload.user_id or "").strip() or None
+    access_token = None
+    if owner is None or owner.casefold() == "anonymous":
+        # Anonymous creation gets an unguessable owner credential. The trip ID
+        # alone is never sufficient to read or change the trip afterward.
+        access_token = secrets.token_urlsafe(32)
+        owner = access_token
     record = TripRecord(user_id=owner, trip_request=payload.request)
     if payload.message:
         record.messages.append({"role": "user", "content": payload.message})
@@ -102,7 +109,7 @@ async def create_trip(
         )
         _persist_after_planning(record, repository)
         store.save(record)
-    return _response(record, decision)
+    return _response(record, decision, access_token=access_token)
 
 
 @router.get("", response_model=list[TripSummary])
@@ -122,8 +129,7 @@ def get_trip(
     record = store.get(trip_id, user)
     if record is None:
         raise HTTPException(status_code=404, detail="Trip not found")
-    if record.user_id and record.user_id != user:
-        raise HTTPException(status_code=404, detail="Trip not found")
+    enforce_owner(record, user)
     approval = record.approval
     if approval is None:
         latest = approvals.latest(trip_id)
@@ -157,6 +163,7 @@ async def continue_trip(
     record = store.get(trip_id, user)
     if not record:
         raise HTTPException(status_code=404, detail="Trip not found")
+    enforce_owner(record, user)
     record.messages.append({"role": "user", "content": payload.message})
     if payload.request is not None:
         record.trip_request = _merge_request(record.trip_request, payload.request)

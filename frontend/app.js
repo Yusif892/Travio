@@ -1,4 +1,12 @@
 const $ = (id) => document.getElementById(id);
+const ANONYMOUS_USER_SESSION_KEY = "travio-anonymous-user-id";
+const savedAnonymousUserId = sessionStorage.getItem(ANONYMOUS_USER_SESSION_KEY);
+if (savedAnonymousUserId) $("userId").value = savedAnonymousUserId;
+$("userId").addEventListener("input", () => {
+  if ($("userId").value !== sessionStorage.getItem(ANONYMOUS_USER_SESSION_KEY)) {
+    sessionStorage.removeItem(ANONYMOUS_USER_SESSION_KEY);
+  }
+});
 
 let tripId = null;
 let currentItinerary = null;
@@ -842,6 +850,10 @@ $("createTrip").addEventListener("click", async () => {
       },
       "Planning your trip across transport, lodging, and experiences..."
     );
+    if (created.access_token) {
+      $("userId").value = created.access_token;
+      sessionStorage.setItem(ANONYMOUS_USER_SESSION_KEY, created.access_token);
+    }
     tripId = created.trip_id;
 
     if (created.status === "accepted") {

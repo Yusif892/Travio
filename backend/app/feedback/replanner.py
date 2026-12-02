@@ -253,6 +253,47 @@ class Replanner:
             category="transport",
         )
 
+    @staticmethod
+    def _normalized_route_part(value: Any) -> str:
+        return " ".join(str(value or "").casefold().split())
+
+    def _transport_route(self, item: ScheduledItem, planning: PlanningInput) -> tuple[str, str] | None:
+        source_id = item.source_id or item.item_id
+        for option in planning.transport:
+            if str(get_value(option, "id", "")) == str(source_id):
+                origin = self._normalized_route_part(get_value(option, "origin"))
+                destination = self._normalized_route_part(get_value(option, "destination"))
+                if origin and destination:
+                    return origin, destination
+
+        if "→" in item.title:
+            origin, destination = item.title.split("→", 1)
+            origin = self._normalized_route_part(origin.rsplit(":", 1)[-1])
+            destination = self._normalized_route_part(destination)
+            if origin and destination:
+                return origin, destination
+
+        trip_origin = self._normalized_route_part(get_value(planning.trip, "origin"))
+        trip_destination = self._normalized_route_part(get_value(planning.trip, "destination"))
+        start_date = get_value(planning.trip, "start_date")
+        end_date = get_value(planning.trip, "end_date")
+        if trip_origin and trip_destination:
+            if item.start.date() == start_date:
+                return trip_origin, trip_destination
+            if item.start.date() == end_date:
+                return trip_destination, trip_origin
+        return None
+
+    def _matches_transport_route(
+        self, item: ScheduledItem, option: Any, planning: PlanningInput
+    ) -> bool:
+        expected = self._transport_route(item, planning)
+        candidate = (
+            self._normalized_route_part(get_value(option, "origin")),
+            self._normalized_route_part(get_value(option, "destination")),
+        )
+        return expected is not None and candidate == expected
+
     def _cheaper_transport(
         self,
         itinerary: Itinerary,
@@ -280,6 +321,8 @@ class Replanner:
                 for option in planning.transport:
                     option_id = str(get_value(option, "id"))
                     if option_id in used:
+                        continue
+                    if not self._matches_transport_route(item, option, planning):
                         continue
                     depart_at = get_value(option, "depart_at", None)
                     if depart_at is None or depart_at.date() != item.start.date():
@@ -353,6 +396,8 @@ class Replanner:
                 for option in planning.transport:
                     option_id = str(get_value(option, "id"))
                     if option_id in used:
+                        continue
+                    if not self._matches_transport_route(item, option, planning):
                         continue
                     depart_at = get_value(option, "depart_at", None)
                     if depart_at is None or depart_at.date() != item.start.date():
@@ -442,6 +487,8 @@ class Replanner:
             option_id = str(get_value(option, "id"))
             if option_id in current_sources:
                 continue
+            if not self._lodging_covers_trip(option, planning):
+                continue
             total = self._lodging_total(option, planning)
             if total is None:
                 continue
@@ -509,31 +556,49 @@ class Replanner:
         result.verification_failures = failures
         return result
 
+    @staticmethod
+    def _lodging_covers_trip(option: Any, planning: PlanningInput) -> bool:
+        check_in = get_value(option, "check_in", None)
+        check_out = get_value(option, "check_out", None)
+        trip_start = get_value(planning.trip, "start_date", None)
+        trip_end = get_value(planning.trip, "end_date", None)
+        if not all((check_in, check_out, trip_start, trip_end)):
+            return False
+        check_in_date = check_in.date() if hasattr(check_in, "date") else check_in
+        check_out_date = check_out.date() if hasattr(check_out, "date") else check_out
+        return check_in_date <= trip_start and check_out_date >= trip_end
+
     def _find_activity(self, itinerary: Itinerary, intent: FeedbackIntent) -> ScheduledItem | None:
         if intent.item_id:
-            for day in itinerary.days:
-                for item in day.items:
-                    if intent.item_id in (item.item_id, item.source_id):
-                        return item
+            matches = [
+                item
+                for day in itinerary.days
+                for item in day.items
+                if intent.item_id in (item.item_id, item.source_id)
+            ]
+            return matches[0] if len(matches) == 1 and matches[0].kind is ItemKind.ACTIVITY else None
+        target_date = self._resolve_target_date(itinerary, intent)
+        candidates = [
+            item
+            for day in itinerary.days
+            if target_date is None or day.date == target_date
+            for item in day.items
+            if item.kind is ItemKind.ACTIVITY
+        ]
         words = [
             word for word in intent.raw_text.lower().replace("'", " ").split()
             if len(word) > 3 and word not in STOPWORDS
+            and word not in {"activity", "activities", "experience", "experiences"}
         ]
-        best: tuple[int, ScheduledItem] | None = None
-        for day in itinerary.days:
-            for item in day.items:
-                if item.kind is not ItemKind.ACTIVITY:
-                    continue
-                score = sum(1 for word in words if word in item.title.lower())
-                if score and (best is None or score > best[0]):
-                    best = (score, item)
-        if best is not None:
-            return best[1]
-        for day in itinerary.days:
-            for item in day.items:
-                if item.kind is ItemKind.ACTIVITY:
-                    return item
-        return None
+        if words:
+            scored = [
+                (sum(1 for word in words if word in item.title.casefold()), item)
+                for item in candidates
+            ]
+            best_score = max((score for score, _ in scored), default=0)
+            matches = [item for score, item in scored if score == best_score and score > 0]
+            return matches[0] if len(matches) == 1 else None
+        return candidates[0] if len(candidates) == 1 else None
 
     def _build_activity(
         self,
@@ -589,7 +654,13 @@ class Replanner:
     ) -> ReplanResult:
         target = self._find_activity(itinerary, intent)
         if target is None:
-            return self._unchanged(itinerary, intent, notes=["No activity matched the request."])
+            return self._unchanged(
+                itinerary,
+                intent,
+                notes=["No unique activity matched the request; nothing was removed."],
+                needs_clarification=True,
+                clarification="Which activity should I cancel? Include its name or trip day.",
+            )
 
         days = [day.model_copy(deep=True) for day in itinerary.days]
         changed: set[date] = set()
