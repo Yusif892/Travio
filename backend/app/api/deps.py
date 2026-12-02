@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-import os
 from typing import Any, Protocol
 from uuid import UUID
 
 from app.api.adapters import state_from_record
+from app.core.config import get_settings
 from app.planner.models import Itinerary
 from app.services.store import trip_store
 
@@ -16,13 +16,7 @@ class TripRepository(Protocol):
 
 
 def database_configured() -> bool:
-    try:
-        from dotenv import load_dotenv
-
-        load_dotenv()
-    except ImportError:
-        pass
-    return bool(os.getenv("DATABASE_URL", "").strip())
+    return get_settings().database_configured
 
 
 class MemoryTripRepository:

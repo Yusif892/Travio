@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TRAVIO</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header>
+      <h1>TRAVIO</h1>
+      <p>Plan, verify, approve, and book a trip.</p>
+    </header>
+
+    <main>
+      <section class="panel">
+        <h2>1. Trip request</h2>
+        <div class="grid">
+          <label>User id <input id="userId" value="demo-user" /></label>
+          <label
+            >API key (optional) <input id="apiKey" type="password"
+          /></label>
+          <label>Origin <input id="origin" value="Cairo" /></label>
+          <label>Destination <input id="destination" value="Rome" /></label>
+          <label
+            >Departure <input id="departure" type="date" value="2027-05-01"
+          /></label>
+          <label
+            >Return <input id="return" type="date" value="2027-05-07"
+          /></label>
+          <label
+            >Budget <input id="budget" type="number" min="1" value="1500"
+          /></label>
+          <label
+            >Travelers <input id="travelers" type="number" min="1" value="2"
+          /></label>
+          <label
+            >Currency <input id="currency" value="USD" maxlength="3"
+          /></label>
+          <label
+            >Preferences <input id="preferences" value="museums, local food"
+          /></label>
+        </div>
+        <label
+          >Message
+          <textarea id="message" rows="2">Plan my complete trip</textarea>
+        </label>
+        <div class="actions">
+          <button id="createTrip">Create trip</button>
+          <button id="listTrips" class="secondary">Load my trips</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>2. Itinerary</h2>
+        <p id="status" class="status">No trip loaded.</p>
+        <div id="itinerary"></div>
+        <div class="actions">
+          <button id="approve">Approve</button>
+          <button id="reject" class="secondary">Reject</button>
+          <button id="book" class="secondary">Book approved plan</button>
+        </div>
+        <label
+          >Feedback / message
+          <textarea
+            id="feedback"
+            rows="2"
+            placeholder="Make the hotel cheaper"
+          ></textarea>
+        </label>
+        <div class="actions">
+          <button id="sendFeedback" class="secondary">Send feedback</button>
+          <button id="sendMessage" class="secondary">Continue trip</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>3. Preferences</h2>
+        <div class="grid">
+          <label>Key <input id="prefKey" value="pace" /></label>
+          <label>Value <input id="prefValue" value="relaxed" /></label>
+          <label>Category <input id="prefCategory" value="planning" /></label>
+        </div>
+        <div class="actions">
+          <button id="savePreference">Save preference</button>
+          <button id="loadPreferences" class="secondary">
+            Load preferences
+          </button>
+        </div>
+        <pre id="preferencesOutput"></pre>
+      </section>
+
+      <section class="panel">
+        <h2>Trips</h2>
+        <pre id="tripList"></pre>
+      </section>
+
+      <section class="panel">
+        <h2>Output</h2>
+        <pre id="output"></pre>
+      </section>
+    </main>
+
+    <script src="app.js"></script>
+  </body>
+</html>
