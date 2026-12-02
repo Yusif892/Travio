@@ -160,6 +160,7 @@ class TripDetail(BaseModel):
     trip_request: TripRequest
     tasks: list[PlanningTask] = Field(default_factory=list)
     errors: list[WorkflowError] = Field(default_factory=list)
+    verification: dict[str, Any] | None = None
     itinerary: dict[str, Any] | None = None
     approval: dict[str, Any] | None = None
     bookings: list[dict[str, Any]] = Field(default_factory=list)

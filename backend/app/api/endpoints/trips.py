@@ -116,6 +116,7 @@ def get_trip(
         trip_request=record.trip_request,
         tasks=record.tasks,
         errors=record.errors,
+        verification=record.verification,
         itinerary=record.itinerary,
         approval=approval,
         bookings=booking_rows,
