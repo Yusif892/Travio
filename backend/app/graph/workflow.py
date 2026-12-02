@@ -86,6 +86,7 @@ async def _run_planning_graph(
     record: TripRecord,
     orchestrator: PlanningOrchestrator,
     checkpointer: Any | None,
+    saved_preferences: list[Any] | None = None,
 ) -> TripRecord:
     graph = build_workflow(orchestrator, checkpointer=checkpointer)
     config = {"configurable": {"thread_id": record.thread_id}} if checkpointer is not None else None
@@ -103,9 +104,9 @@ async def _run_planning_graph(
     # The planner runs after the fan-out join so it can see every selected
     # domain's results. Failures are state, never an exception to the caller.
     try:
-        itinerary = plan_trip(record)
+        itinerary = plan_trip(record, saved_preferences=saved_preferences)
         if itinerary is not None:
-            result = verify_plan(itinerary, planning_input_from_record(record))
+            result = verify_plan(itinerary, planning_input_from_record(record, saved_preferences=saved_preferences))
             record.verification = verification_to_dict(result)
     except Exception as exc:  # noqa: BLE001 - planner/verifier errors become workflow errors
         record.errors.append(WorkflowError(code="planner_failed", message=str(exc)))
@@ -116,6 +117,7 @@ async def run_planning_graph(
     record: TripRecord,
     orchestrator: PlanningOrchestrator,
     checkpointer: Any | None = None,
+    saved_preferences: list[Any] | None = None,
 ) -> TripRecord:
     """Run a new plan through LangGraph and map its state back to persistence.
 
@@ -130,7 +132,11 @@ async def run_planning_graph(
                 from app.persistence.checkpointer import async_postgres_checkpointer
 
                 async with async_postgres_checkpointer(settings.database_url) as saver:
-                    return await _run_planning_graph(record, orchestrator, saver)
+                    return await _run_planning_graph(
+                        record, orchestrator, saver, saved_preferences=saved_preferences
+                    )
             except Exception as exc:  # noqa: BLE001 - DB unavailable -> run without checkpointing
                 log.warning("checkpointer unavailable, continuing without it: %s", exc)
-    return await _run_planning_graph(record, orchestrator, checkpointer)
+    return await _run_planning_graph(
+        record, orchestrator, checkpointer, saved_preferences=saved_preferences
+    )
