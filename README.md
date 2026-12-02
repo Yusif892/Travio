@@ -139,26 +139,25 @@ cp .env.example .env
 Edit `.env` and fill in the values you need. The application starts without
 `GROQ_API_KEY`; explanations fall back to deterministic text.
 
-### Run the API
+### Run the API & Web UI
 
 ```powershell
 $env:PYTHONPATH = "backend"
 uvicorn app.main:app --app-dir backend --reload
 ```
 
-- Web UI: `http://127.0.0.1:8000/ui/`
-- API root: `http://127.0.0.1:8000`
+- Web UI: `http://127.0.0.1:8000/` (redirects to `/ui/`)
 - Health check: `GET http://127.0.0.1:8000/health`
 - OpenAPI docs: `http://127.0.0.1:8000/docs`
 
-On Windows, port `8000` can be reserved by Hyper-V/WSL2/Windows NAT (`WinError 10013`). If that happens, specify an alternate port such as `8080` (or `8765`):
+On Windows, port `8000` can be reserved by Hyper-V/WSL2/Windows NAT (`WinError 10013`). If that happens, run on an alternate port such as `8080` (or `8765`):
 
 ```powershell
 $env:PYTHONPATH = "backend"
 uvicorn app.main:app --app-dir backend --reload --port 8080
 ```
 
-Then open `http://127.0.0.1:8080/ui/`.
+Then open `http://127.0.0.1:8080/`.
 
 ### Run tests
 
@@ -409,7 +408,9 @@ integration and operational hardening:
 - The planner expects `start_date`, `end_date`, and `currency` on the trip
   object, while the public intake schema uses `departure_date` and
   `return_date`; the API adapter maps between the two.
-- `frontend/` implements the minimal browser UI served at `/ui/`.
+- `frontend/` implements the responsive browser UI served at `/` and `/ui/`,
+  featuring structured day-by-day itineraries, cost breakdowns, approval/rejection
+  feedback, custom natural-language refinements, preferences, and mock bookings.
 
 Follow-ups:
 
