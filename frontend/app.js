@@ -2,6 +2,27 @@ const $ = (id) => document.getElementById(id);
 let tripId = null;
 let currentItinerary = null;
 
+const ACTION_IDS = [
+  "createTrip",
+  "listTrips",
+  "approve",
+  "reject",
+  "book",
+  "sendFeedback",
+  "sendMessage",
+  "savePreference",
+  "loadPreferences",
+];
+let busy = false;
+
+function setBusy(on) {
+  busy = on;
+  for (const id of ACTION_IDS) {
+    const el = $(id);
+    if (el) el.disabled = on;
+  }
+}
+
 function headers() {
   const result = { "Content-Type": "application/json" };
   const user = $("userId").value.trim();
@@ -12,22 +33,27 @@ function headers() {
 }
 
 async function api(path, options = {}) {
-  const response = await fetch(`/api/v1${path}`, {
-    ...options,
-    headers: { ...headers(), ...(options.headers || {}) },
-  });
-  const text = await response.text();
-  let body = null;
+  setBusy(true);
   try {
-    body = text ? JSON.parse(text) : null;
-  } catch {
-    body = text;
+    const response = await fetch(`/api/v1${path}`, {
+      ...options,
+      headers: { ...headers(), ...(options.headers || {}) },
+    });
+    const text = await response.text();
+    let body = null;
+    try {
+      body = text ? JSON.parse(text) : null;
+    } catch {
+      body = text;
+    }
+    if (!response.ok) {
+      const detail = body && body.detail ? body.detail : body;
+      throw new Error(`${response.status}: ${JSON.stringify(detail)}`);
+    }
+    return body;
+  } finally {
+    setBusy(false);
   }
-  if (!response.ok) {
-    const detail = body && body.detail ? body.detail : body;
-    throw new Error(`${response.status}: ${JSON.stringify(detail)}`);
-  }
-  return body;
 }
 
 function setStatus(text, isError = false) {
