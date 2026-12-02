@@ -141,6 +141,10 @@ Edit `.env` and fill in the values you need. The application starts without
 
 ### Run the API & Web UI
 
+On Windows, the quickest option is to double-click `START_TRAVIO.bat` in the
+repository root. It starts the API and opens the supported web address for you.
+Do not open `frontend/index.html` directly: the UI needs the API server running.
+
 ```powershell
 $env:PYTHONPATH = "backend"
 uvicorn app.main:app --app-dir backend --reload

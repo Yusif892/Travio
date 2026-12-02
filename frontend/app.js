@@ -66,7 +66,7 @@ function formatApiError(status, body) {
 async function api(path, options = {}, loadingLabel = "Working on your request...") {
   if (window.location.protocol === "file:") {
     throw new Error(
-      "This page was opened as a local file (file://). Start the FastAPI server and open http://127.0.0.1:8080/ui/ instead."
+      "This page was opened directly from disk. Double-click START_TRAVIO.bat in the project folder, then use the browser page it opens (http://127.0.0.1:8080/ui/)."
     );
   }
   setBusy(true);
@@ -917,27 +917,22 @@ $("approve").addEventListener("click", async () => {
 });
 
 $("reject").addEventListener("click", async () => {
-  try {
-    if (!tripId) throw new Error("Create or load a trip first.");
-    if (!currentItinerary) await loadItinerary();
-    const approval = await api(
-      `/trips/${tripId}/approval`,
-      {
-        method: "POST",
-        body: JSON.stringify({
-          decision: "rejected",
-          comment: $("feedback").value.trim() || null,
-          expected_version: currentItinerary.version,
-        }),
-      },
-      "Recording rejection..."
-    );
-    await loadTripDetail();
-    notify(`Itinerary v${approval.itinerary_version} rejected.`, "error");
-  } catch (error) {
-    setStatus(error.message, { variant: "error", title: "Rejection Failed" });
-    notify(error.message, "error");
+  if (!tripId) {
+    setStatus("Create or load a trip first.", { variant: "warning", title: "Choose a Trip" });
+    notify("Create or load a trip first.", "warning");
+    return;
   }
+
+  // Requesting a change should begin a refinement rather than reject the
+  // entire itinerary. This also avoids showing an alarming error-state icon.
+  const feedback = $("feedback");
+  feedback.focus();
+  feedback.scrollIntoView({ behavior: "smooth", block: "center" });
+  setStatus("Tell us what you would like to change, then select Refine plan.", {
+    variant: "info",
+    title: "What should we adjust?",
+  });
+  notify("Add your requested changes below.", "info");
 });
 
 $("book").addEventListener("click", async () => {
@@ -1069,3 +1064,82 @@ document.querySelectorAll(".chip[data-feedback]").forEach((chip) => {
     $("feedback").focus();
   });
 });
+
+// The editorial landing controls intentionally feed the same trip request used
+// by the API workspace, so the discovery experience is more than decorative.
+document.querySelectorAll("[data-scroll]").forEach((control) => {
+  control.addEventListener("click", () => {
+    document.querySelector(control.getAttribute("data-scroll"))?.scrollIntoView({ behavior: "smooth" });
+  });
+});
+
+document.querySelectorAll(".mood[data-mood]").forEach((mood) => {
+  mood.addEventListener("click", () => {
+    mood.classList.toggle("is-selected");
+    const choices = [...document.querySelectorAll(".mood.is-selected")].map((node) => node.dataset.mood);
+    $("preferences").value = choices.join(", ");
+  });
+});
+
+document.querySelectorAll(".destination-card[data-destination]").forEach((card) => {
+  card.addEventListener("click", () => {
+    $("destination").value = card.dataset.destination || "";
+    document.querySelector("#trip-canvas")?.scrollIntoView({ behavior: "smooth" });
+    $("destination").focus();
+  });
+});
+
+// Make the preference store understandable to travelers while preserving the
+// existing key/value/category API contract behind the scenes.
+const preferencePanel = document.querySelector(".preferences-panel");
+if (preferencePanel) {
+  const preferenceStyles = document.createElement("link");
+  preferenceStyles.rel = "stylesheet";
+  preferenceStyles.href = "preferences.css";
+  document.head.append(preferenceStyles);
+
+  const heading = preferencePanel.querySelector("h3");
+  if (heading) heading.textContent = "Your travel style";
+  const helper = document.createElement("p");
+  helper.className = "pref-help";
+  helper.textContent = "Tell Travio what makes a trip feel right for you. Add interests, pace, budget, or stay preferences once and reuse them on future journeys.";
+  heading?.after(helper);
+
+  const prefLabels = {
+    prefKey: ["What matters to you?", "e.g. interests, pace, accommodation"],
+    prefValue: ["Your preference", "e.g. museums, local food, shopping"],
+    prefCategory: ["Trip area", "e.g. activities, stay, budget"],
+  };
+  for (const [id, [labelText, placeholder]] of Object.entries(prefLabels)) {
+    const input = $(id);
+    if (!input) continue;
+    const label = document.createElement("label");
+    label.className = "pref-field";
+    const caption = document.createElement("span");
+    caption.textContent = labelText;
+    input.placeholder = placeholder;
+    if (id === "prefKey" && input.value === "pace") input.value = "interests";
+    if (id === "prefValue" && input.value === "relaxed") input.value = "museums, local food";
+    if (id === "prefCategory" && input.value === "planning") input.value = "activities";
+    input.parentElement?.replaceChild(label, input);
+    label.append(caption, input);
+  }
+
+  const suggestions = document.createElement("div");
+  suggestions.className = "pref-suggestions";
+  ["Museums", "Local food", "Shopping", "Adventure", "Relaxed pace", "Comfortable stay"].forEach((text) => {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "pref-suggestion";
+    chip.textContent = `+ ${text}`;
+    chip.addEventListener("click", () => {
+      const current = $("prefValue").value.trim();
+      const values = current ? current.split(",").map((value) => value.trim()).filter(Boolean) : [];
+      if (!values.some((value) => value.toLowerCase() === text.toLowerCase())) values.push(text.toLowerCase());
+      $("prefValue").value = values.join(", ");
+      $("prefValue").focus();
+    });
+    suggestions.append(chip);
+  });
+  preferencePanel.querySelector(".pref-inputs")?.after(suggestions);
+}
