@@ -5,6 +5,7 @@ import time
 from dataclasses import dataclass
 from threading import Lock
 
+from app.core.config import get_settings
 from app.feedback.models import FeedbackResult
 
 IDEMPOTENCY_KEY_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
@@ -33,8 +34,9 @@ class _Entry:
 class IdempotencyStore:
     """In-memory replay cache for feedback requests.
 
-    This is process-local. A shared cache (for example Redis or PostgreSQL) is
-    required when the API runs with multiple workers.
+    Fallback used when no database is configured; the API resolves the durable
+    ``PostgresIdempotencyStore`` through ``get_idempotency_store`` when
+    PostgreSQL is configured instead.
     """
 
     def __init__(self, max_entries: int = 256, ttl_seconds: float = 3600.0) -> None:
@@ -74,6 +76,10 @@ _STORE = IdempotencyStore()
 
 
 def get_idempotency_store() -> IdempotencyStore:
+    if get_settings().database_configured:
+        from app.persistence.repository import PostgresIdempotencyStore
+
+        return PostgresIdempotencyStore()
     return _STORE
 
 
