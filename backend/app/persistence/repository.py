@@ -3,6 +3,8 @@
 * ``PostgresTripStore``      – drop-in for ``InMemoryTripStore`` (create/get/save).
 * ``PostgresTripRepository`` – the interface ``app.api.deps`` imports
   (``load_state`` / ``save_itinerary``) for the itinerary and feedback API.
+* ``PostgresIdempotencyStore`` – durable feedback replay cache backing
+  ``app.api.idempotency`` when PostgreSQL is configured.
 
 Every query is filtered by owner, so one user can never read or overwrite
 another user's trip.
@@ -25,6 +27,7 @@ from app.domain.schemas import (
     PreferenceEntry,
     TripRecord,
 )
+from app.feedback.models import FeedbackResult
 from app.persistence import codec
 from app.persistence.db import get_pool
 
@@ -315,4 +318,45 @@ class PostgresPreferenceRepository(_PoolMixin):
                 "delete from preferences where user_id = %s and key = %s "
                 "and trip_id is not distinct from %s",
                 (codec.owner_of(user_id), key, trip_id),
+            )
+
+
+class PostgresIdempotencyStore(_PoolMixin):
+    """Durable feedback idempotency replay cache (PostgreSQL-backed).
+
+    Drop-in replacement for ``app.api.idempotency.IdempotencyStore``: the
+    feedback endpoint calls ``get`` / ``put`` with a per-user, per-trip cache
+    key and receives a ``FeedbackResult`` back. Entries expire after one hour
+    and are stored as JSONB so replays survive restarts and work across API
+    workers when PostgreSQL is configured.
+    """
+
+    def __init__(self, pool: ConnectionPool | None = None) -> None:
+        super().__init__(pool=pool)
+
+    def get(self, key: str) -> FeedbackResult | None:
+        with self._cursor() as cur:
+            cur.execute(
+                "delete from feedback_idempotency_keys "
+                "where cache_key = %s and expires_at <= now()",
+                (key,),
+            )
+            cur.execute(
+                "select result, expires_at from feedback_idempotency_keys "
+                "where cache_key = %s and expires_at > now()",
+                (key,),
+            )
+            row = cur.fetchone()
+        if row is None:
+            return None
+        return FeedbackResult.model_validate(row["result"])
+
+    def put(self, key: str, result: FeedbackResult) -> None:
+        with self._cursor() as cur:
+            cur.execute(
+                "insert into feedback_idempotency_keys (cache_key, result, expires_at) "
+                "values (%s, %s, now() + interval '1 hour') "
+                "on conflict (cache_key) do update set "
+                "result = excluded.result, expires_at = excluded.expires_at",
+                (key, Jsonb(result.model_dump(mode="json"))),
             )

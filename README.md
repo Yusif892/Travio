@@ -380,22 +380,30 @@ and cascading deletes from `trips`.
 
 ## Current status and limitations
 
-The repository contains working slices of the full architecture; some seams are
-intentionally still stubs:
+The repository contains the working MVP slice of the full architecture; the
+in-code seams are closed and the remaining work is mostly external-provider
+integration and operational hardening:
 
-- Transportation, accommodation, and experience agents are provider seams that
-  currently return no options. Planning tasks therefore report `failed` until
-  real providers are connected.
-- `/trips` uses an in-memory store, so records are lost on restart. The
-  PostgreSQL repository adapter is not yet in the tree; itinerary and feedback
-  endpoints therefore rely on dependency injection (the tests supply fakes).
-- Verification is an injected dependency. When absent, changed items are treated
-  as verified without an external check.
-- Booking and human approval are not implemented. No endpoint claims a booking
-  occurred.
-- Feedback idempotency is process-local; a shared cache is required for multiple
-  API workers.
+- Transportation, accommodation, and experience agents use provider seams with
+  mock providers that return normalized options; real providers (for example
+  Tavily for experiences and AviationStack for flights) are still pending.
+- Persistence is wired through dependency injection: when `DATABASE_URL` is set
+  the PostgreSQL trip, itinerary, approval, booking, preference, and feedback
+  idempotency stores are used; otherwise the in-memory store is used.
+- Verification runs deterministic checks (`verify_plan` for full plans and
+  `verify_items` for feedback replanning); there is no external check service yet.
+- Booking is implemented as an approval-gated, idempotent flow (mock booking
+  adapter; real provider pending).
+- Feedback idempotency is backed by the `feedback_idempotency_keys` table when
+  PostgreSQL is configured; the in-memory store is only the fallback.
 - The planner expects `start_date`, `end_date`, and `currency` on the trip
   object, while the public intake schema uses `departure_date` and
-  `return_date`; aligning those contracts is follow-up work.
-- `frontend/` is a placeholder; the UI is not implemented yet.
+  `return_date`; the API adapter maps between the two.
+- `frontend/` implements the minimal browser UI served at `/ui/`.
+
+Follow-ups:
+
+- Connect real provider adapters (flights, lodging, experiences) and a real
+  booking provider.
+- Add a shared cache for deployments that run multiple API workers without
+  PostgreSQL.
