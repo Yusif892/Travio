@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.domain.schemas import PreferenceEntry, TripRecord
-from app.planner.llm import groq_llm
+from app.planner.llm import build_planner
 from app.planner.models import Itinerary
 from app.planner.planning_input import PlanningInput
 from app.planner.service import Planner
@@ -158,7 +158,7 @@ def plan_trip(
     request = record.trip_request
     if request.departure_date is None or request.return_date is None:
         return None
-    active_planner = planner or Planner(llm=groq_llm())
+    active_planner = planner or build_planner()
     itinerary = active_planner.plan(
         planning_input_from_record(record, saved_preferences=saved_preferences),
         trip_id=str(record.trip_id),
