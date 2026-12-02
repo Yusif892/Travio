@@ -13,9 +13,11 @@ def planning_preferences(record: TripRecord) -> dict[str, Any]:
     """Translate the intake preference list into planner preference fields."""
 
     interests = [item for item in record.trip_request.preferences if item]
+    diet_tags = {"vegetarian", "vegan", "halal", "kosher", "gluten-free", "gluten_free"}
     return {
         "pace": "balanced",
         "interests": interests,
+        "dietary": [item for item in interests if item.casefold() in diet_tags],
         "min_connection_minutes": 45,
         "max_activities_per_day": None,
         "city_travel_speed_kmh": 20.0,
