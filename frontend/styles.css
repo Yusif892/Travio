@@ -1,0 +1,148 @@
+:root {
+  --bg: #f5f2ea;
+  --panel: #fffdf7;
+  --ink: #1f2933;
+  --muted: #52606d;
+  --accent: #0b6e69;
+  --accent-ink: #ffffff;
+  --line: #d9d4c7;
+  --warn: #a23b2a;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  color: var(--ink);
+  background: radial-gradient(circle at top left, #e8f1ed, var(--bg) 45%);
+}
+
+header {
+  padding: 2.5rem clamp(1rem, 5vw, 4rem) 1rem;
+}
+
+header h1 {
+  margin: 0;
+  letter-spacing: 0.18em;
+  color: var(--accent);
+}
+
+header p { color: var(--muted); }
+
+main {
+  display: grid;
+  gap: 1rem;
+  padding: 0 clamp(1rem, 5vw, 4rem) 3rem;
+  max-width: 1200px;
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 1.2rem;
+  box-shadow: 0 8px 24px rgb(31 41 51 / 6%);
+}
+
+.panel h2 {
+  margin-top: 0;
+  font-size: 1.05rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.8rem;
+}
+
+label {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+input, textarea {
+  width: 100%;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font: inherit;
+  color: var(--ink);
+  background: #fff;
+}
+
+textarea { resize: vertical; }
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin: 0.9rem 0;
+}
+
+button {
+  border: 0;
+  border-radius: 999px;
+  padding: 0.6rem 1.1rem;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+button.secondary {
+  background: #e4ece9;
+  color: var(--accent);
+}
+
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.status {
+  padding: 0.6rem 0.8rem;
+  border-radius: 8px;
+  background: #eef5f2;
+  color: var(--accent);
+}
+
+.status.error { background: #fbe9e5; color: var(--warn); }
+
+.day {
+  border-top: 1px solid var(--line);
+  padding-top: 0.8rem;
+  margin-top: 0.8rem;
+}
+
+.day h3 { margin: 0 0 0.4rem; font-size: 1rem; }
+
+.item {
+  display: grid;
+  grid-template-columns: 8rem 1fr auto;
+  gap: 0.6rem;
+  padding: 0.3rem 0;
+  font-size: 0.9rem;
+}
+
+.item .kind { color: var(--muted); text-transform: uppercase; font-size: 0.72rem; }
+
+.cost {
+  margin-top: 0.8rem;
+  font-weight: 600;
+}
+
+pre {
+  overflow: auto;
+  max-height: 18rem;
+  padding: 0.8rem;
+  background: #f0ede4;
+  border-radius: 8px;
+  font-size: 0.8rem;
+}
+
+@media (max-width: 640px) {
+  .item { grid-template-columns: 1fr; }
+}

@@ -220,10 +220,20 @@ All routes are under `/api/v1`.
 | Method | Path                         | Description                                                |
 | ------ | ---------------------------- | ---------------------------------------------------------- |
 | `POST` | `/trips`                     | Create a trip, run intake guardrails, and plan if accepted |
+| `GET`  | `/trips`                     | List the caller's trips                                    |
+| `GET`  | `/trips/{trip_id}`           | Fetch trip detail, verification, approval, and bookings    |
 | `POST` | `/trips/{trip_id}/messages`  | Continue a trip with more details or a request patch       |
 | `GET`  | `/trips/{trip_id}/itinerary` | Fetch the latest itinerary                                 |
 | `POST` | `/trips/{trip_id}/feedback`  | Replan in response to natural-language feedback            |
+| `POST` | `/trips/{trip_id}/approval`  | Approve or reject the current itinerary version            |
+| `POST` | `/trips/{trip_id}/bookings`  | Book an approved itinerary (idempotent per item)           |
+| `GET`  | `/trips/{trip_id}/bookings`  | List booking attempts for a trip                           |
+| `GET`  | `/preferences`               | List global or per-trip preferences                        |
+| `PUT`  | `/preferences`               | Upsert a preference                                        |
+| `DELETE` | `/preferences/{key}`       | Delete a preference                                        |
 | `GET`  | `/health`                    | Liveness check (outside `/api/v1`)                         |
+
+The minimal browser UI is served at `http://127.0.0.1:8000/ui/`.
 
 ### Trip intake
 

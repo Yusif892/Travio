@@ -8,8 +8,9 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
-from datetime import datetime, timezone
+from datetime import UTC, date, datetime, time
 from decimal import Decimal
+from enum import Enum
 from typing import Any
 
 from app.domain.schemas import PlanningTask, TripRecord, TripRequest, WorkflowError
@@ -31,6 +32,22 @@ def owner_of(user_id: str | None) -> str:
     return (user_id or "").strip() or ANONYMOUS_USER
 
 
+def _json_safe(value: Any) -> Any:
+    """Convert planner objects into JSON/Jsonb-compatible values."""
+
+    if isinstance(value, Mapping):
+        return {str(key): _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [_json_safe(item) for item in value]
+    if isinstance(value, (datetime, date, time)):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return str(value)
+    if isinstance(value, Enum):
+        return value.value
+    return value
+
+
 def record_to_params(record: TripRecord) -> dict[str, Any]:
     """Flatten a TripRecord into column values (JSON columns hold plain Python)."""
     request = record.trip_request
@@ -38,6 +55,7 @@ def record_to_params(record: TripRecord) -> dict[str, Any]:
         "trip_id": record.trip_id,
         "thread_id": record.thread_id,
         "user_id": owner_of(record.user_id),
+        "status": record.status,
         "origin": request.origin,
         "destination": request.destination,
         "departure_date": request.departure_date,
@@ -45,14 +63,14 @@ def record_to_params(record: TripRecord) -> dict[str, Any]:
         "budget": request.budget,
         "travelers": request.travelers,
         "trip_request": request.model_dump(mode="json"),
-        "messages": list(record.messages),
-        "tasks": [task.model_dump(mode="json") for task in record.tasks],
-        "transport_options": list(record.transport_options),
-        "lodging_options": list(record.lodging_options),
-        "experience_options": list(record.experience_options),
-        "verification": record.verification,
-        "itinerary": record.itinerary,
-        "errors": [error.model_dump(mode="json") for error in record.errors],
+        "messages": _json_safe(list(record.messages)),
+        "tasks": _json_safe([task.model_dump(mode="json") for task in record.tasks]),
+        "transport_options": _json_safe(list(record.transport_options)),
+        "lodging_options": _json_safe(list(record.lodging_options)),
+        "experience_options": _json_safe(list(record.experience_options)),
+        "verification": _json_safe(record.verification),
+        "itinerary": _json_safe(record.itinerary),
+        "errors": _json_safe([error.model_dump(mode="json") for error in record.errors]),
     }
 
 
@@ -63,6 +81,7 @@ def row_to_record(row: Mapping[str, Any]) -> TripRecord:
         trip_id=row["trip_id"],
         thread_id=row["thread_id"],
         user_id=None if owner == ANONYMOUS_USER else owner,
+        status=row.get("status", "draft"),
         trip_request=TripRequest.model_validate(row["trip_request"]),
         messages=list(row["messages"]),
         tasks=[PlanningTask.model_validate(task) for task in row["tasks"]],
@@ -82,11 +101,11 @@ def decode_option(option: Mapping[str, Any]) -> dict[str, Any]:
         value = decoded.get(key)
         if isinstance(value, str):
             try:
-                parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+                parsed = datetime.fromisoformat(value)
             except ValueError:
                 continue
             if parsed.tzinfo is not None:
-                parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
+                parsed = parsed.astimezone(UTC).replace(tzinfo=None)
             decoded[key] = parsed
     return decoded
 
@@ -116,6 +135,7 @@ def state_from_row(row: Mapping[str, Any]) -> dict[str, Any]:
         "trip_id": str(row["trip_id"]),
         "owner_id": owner,
         "user_id": owner,
+        "status": row.get("status", "draft"),
         "trip_request": trip,
         "messages": list(row["messages"]),
         "transport_options": [decode_option(o) for o in row["transport_options"]],

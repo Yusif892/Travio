@@ -75,7 +75,13 @@ class PlanningOrchestrator:
             return
         task.status = TaskStatus.RUNNING
         try:
-            result = await agent({**task.parameters, "failure_reason": task.failure_reason})
+            parameters = {
+                **task.parameters,
+                "trip_id": str(record.trip_id),
+                "trip_request": record.trip_request.model_dump(),
+                "failure_reason": task.failure_reason,
+            }
+            result = await agent(parameters)
             if not isinstance(result, list) or not all(isinstance(item, dict) for item in result):
                 raise ValueError("agent result must be a list of objects")
             setattr(record, OUTPUT_FIELD[task.agent], result)

@@ -1,15 +1,23 @@
 """Executable LangGraph assembly for the Supervisor planning stage."""
+from __future__ import annotations
+
+import logging
 from typing import Any
 
 from langgraph.graph import END, START, StateGraph
 
+from app.core.config import get_settings
 from app.domain.enums import TaskAgent
 from app.domain.schemas import PlanningTask, TripRecord, TripRequest, WorkflowError
 from app.domain.state import TravelState
 from app.services.orchestration import OUTPUT_FIELD, PlanningOrchestrator
+from app.services.planning import plan_trip, planning_input_from_record
+from app.verification.service import verification_to_dict, verify_plan
+
+log = logging.getLogger(__name__)
 
 
-def build_workflow(orchestrator: PlanningOrchestrator) -> Any:
+def build_workflow(orchestrator: PlanningOrchestrator, checkpointer: Any | None = None) -> Any:
     """Build a conditional supervisor route with a parallel fan-out/join.
 
     All worker nodes participate in the join barrier, but only nodes holding a
@@ -71,19 +79,58 @@ def build_workflow(orchestrator: PlanningOrchestrator) -> Any:
     graph.add_edge("fanout", "experiences")
     graph.add_edge(["transportation", "accommodation", "experiences"], "assemble")
     graph.add_edge("assemble", END)
-    return graph.compile()
+    return graph.compile(checkpointer=checkpointer) if checkpointer is not None else graph.compile()
 
 
-async def run_planning_graph(record: TripRecord, orchestrator: PlanningOrchestrator) -> TripRecord:
-    """Run a new plan through LangGraph and map its state back to persistence."""
-    final = await build_workflow(orchestrator).ainvoke({
+async def _run_planning_graph(
+    record: TripRecord,
+    orchestrator: PlanningOrchestrator,
+    checkpointer: Any | None,
+) -> TripRecord:
+    graph = build_workflow(orchestrator, checkpointer=checkpointer)
+    config = {"configurable": {"thread_id": record.thread_id}} if checkpointer is not None else None
+    final = await graph.ainvoke({
         "trip_request": record.trip_request.model_dump(mode="json"),
         "messages": record.messages,
         "errors": [error.model_dump() for error in record.errors],
-    })
+    }, config=config)
     record.tasks = [PlanningTask.model_validate(task) for task in final.get("tasks", [])]
     record.transport_options = final.get("transport_options", [])
     record.lodging_options = final.get("lodging_options", [])
     record.experience_options = final.get("experience_options", [])
     record.errors = [WorkflowError.model_validate(error) for error in final.get("errors", [])]
+
+    # The planner runs after the fan-out join so it can see every selected
+    # domain's results. Failures are state, never an exception to the caller.
+    try:
+        itinerary = plan_trip(record)
+        if itinerary is not None:
+            result = verify_plan(itinerary, planning_input_from_record(record))
+            record.verification = verification_to_dict(result)
+    except Exception as exc:  # noqa: BLE001 - planner/verifier errors become workflow errors
+        record.errors.append(WorkflowError(code="planner_failed", message=str(exc)))
     return record
+
+
+async def run_planning_graph(
+    record: TripRecord,
+    orchestrator: PlanningOrchestrator,
+    checkpointer: Any | None = None,
+) -> TripRecord:
+    """Run a new plan through LangGraph and map its state back to persistence.
+
+    When a PostgreSQL ``DATABASE_URL`` is configured, the graph is checkpointed
+    by ``thread_id`` so a trip conversation can resume. If checkpointing cannot
+    be initialized, planning still runs without it.
+    """
+    if checkpointer is None:
+        settings = get_settings()
+        if settings.database_configured:
+            try:
+                from app.persistence.checkpointer import async_postgres_checkpointer
+
+                async with async_postgres_checkpointer(settings.database_url) as saver:
+                    return await _run_planning_graph(record, orchestrator, saver)
+            except Exception as exc:  # noqa: BLE001 - DB unavailable -> run without checkpointing
+                log.warning("checkpointer unavailable, continuing without it: %s", exc)
+    return await _run_planning_graph(record, orchestrator, checkpointer)

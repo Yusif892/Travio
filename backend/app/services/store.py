@@ -22,5 +22,23 @@ class InMemoryTripStore:
         self._records[record.trip_id] = record
         return record
 
+    def list_trips(self, user_id: str | None = None, limit: int = 50, offset: int = 0) -> list[dict]:
+        records = sorted(self._records.values(), key=lambda item: str(item.trip_id), reverse=True)
+        if user_id is not None:
+            records = [item for item in records if item.user_id in (None, user_id)]
+        window = records[max(0, offset): max(0, offset) + max(1, min(limit, 200))]
+        return [
+            {
+                "trip_id": record.trip_id,
+                "thread_id": record.thread_id,
+                "status": record.status,
+                "origin": record.trip_request.origin,
+                "destination": record.trip_request.destination,
+                "departure_date": record.trip_request.departure_date,
+                "return_date": record.trip_request.return_date,
+            }
+            for record in window
+        ]
+
 
 trip_store = InMemoryTripStore()
