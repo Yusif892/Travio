@@ -45,6 +45,8 @@ def get_current_user(
         raise HTTPException(status_code=401, detail="Authentication is not configured")
 
     user = (x_user_id or "").strip() or None
+    if user is not None and user.casefold() == "anonymous":
+        raise HTTPException(status_code=401, detail="Anonymous trips require their access token")
     if user is not None and len(user) > MAX_USER_ID_LENGTH:
         raise HTTPException(status_code=400, detail="X-User-Id is too long")
     if require and user is None:
@@ -53,10 +55,8 @@ def get_current_user(
 
 
 def enforce_owner(state: Any, user: str | None) -> None:
-    """Hide trips that belong to a different user."""
+    """Require a caller credential that matches a trip's nonempty owner."""
 
     owner = get_value(state, "owner_id", None) or get_value(state, "user_id", None)
-    if owner is None:
-        return
-    if user is None or not secrets.compare_digest(str(owner), user):
+    if not owner or not user or not secrets.compare_digest(str(owner), user):
         raise HTTPException(status_code=404, detail="Trip not found")

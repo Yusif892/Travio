@@ -105,6 +105,8 @@ class PostgresTripStore(_PoolMixin):
         return record
 
     def get(self, trip_id: UUID, user_id: str | None = None) -> TripRecord | None:
+        if not user_id:
+            return None
         with self._cursor() as cur:
             cur.execute("select * from trips where trip_id = %s and user_id = %s",
                         (trip_id, codec.owner_of(user_id)))
@@ -122,6 +124,8 @@ class PostgresTripStore(_PoolMixin):
 
     def list_trips(self, user_id: str | None, limit: int = 50, offset: int = 0) -> list[dict[str, Any]]:
         """Newest-first trip summaries for one user (trip history)."""
+        if not user_id:
+            return []
         with self._cursor() as cur:
             cur.execute(
                 "select trip_id, thread_id, status, origin, destination, departure_date, return_date, "

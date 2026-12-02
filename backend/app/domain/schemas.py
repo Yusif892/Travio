@@ -78,6 +78,7 @@ class TripResponse(BaseModel):
     thread_id: str
     status: IntakeStatus
     message: str
+    access_token: str | None = None
     missing_fields: list[str] = Field(default_factory=list)
     tasks: list[PlanningTask] = Field(default_factory=list)
     errors: list[WorkflowError] = Field(default_factory=list)

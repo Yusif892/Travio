@@ -17,6 +17,7 @@ class Activity:
     diet_tags: set[str] = field(default_factory=set)   # e.g. {"vegetarian"}
     unsafe: bool = False
     travel_minutes_from_prev: int = 0
+    opening_windows: list[tuple[time, time]] = field(default_factory=list)
 
 
 @dataclass
@@ -52,10 +53,13 @@ def check_timing(it: Itinerary) -> VerificationResult:
 def check_opening_hours(it: Itinerary) -> VerificationResult:
     out = VerificationResult()
     for a in it.activities:
-        if a.opens and a.closes:
-            # boundary: starting exactly at open / ending exactly at close is OK
-            if a.start.time() < a.opens or a.end.time() > a.closes:
-                out.issues.append(Issue("OUTSIDE_HOURS", f"{a.name} is outside {a.opens}-{a.closes}"))
+        windows = a.opening_windows or ([(a.opens, a.closes)] if a.opens and a.closes else [])
+        if windows and not any(
+            a.start.time() >= opens and a.end.time() <= closes
+            for opens, closes in windows
+        ):
+            rendered = ", ".join(f"{opens}-{closes}" for opens, closes in windows)
+            out.issues.append(Issue("OUTSIDE_HOURS", f"{a.name} is outside {rendered}"))
     return out
 
 

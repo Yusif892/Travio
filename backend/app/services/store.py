@@ -14,7 +14,7 @@ class InMemoryTripStore:
 
     def get(self, trip_id: UUID, user_id: str | None = None) -> TripRecord | None:
         record = self._records.get(trip_id)
-        if record and record.user_id and user_id and record.user_id != user_id:
+        if record and (not user_id or not record.user_id or record.user_id != user_id):
             return None
         return record
 
@@ -23,9 +23,10 @@ class InMemoryTripStore:
         return record
 
     def list_trips(self, user_id: str | None = None, limit: int = 50, offset: int = 0) -> list[dict]:
+        if not user_id:
+            return []
         records = sorted(self._records.values(), key=lambda item: str(item.trip_id), reverse=True)
-        if user_id is not None:
-            records = [item for item in records if item.user_id in (None, user_id)]
+        records = [item for item in records if item.user_id == user_id]
         window = records[max(0, offset): max(0, offset) + max(1, min(limit, 200))]
         return [
             {
