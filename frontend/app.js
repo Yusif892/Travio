@@ -1089,6 +1089,79 @@ document.querySelectorAll(".destination-card[data-destination]").forEach((card) 
   });
 });
 
+// Keep the small decorative aircraft tied to actual page progress. A single
+// animation-frame loop coalesces scroll events and never touches form handlers.
+const flightSvg = document.querySelector(".scroll-flight");
+if (flightSvg && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  const flightTrack = flightSvg.querySelector(".scroll-flight-track");
+  const flightProgress = flightSvg.querySelector(".scroll-flight-progress");
+  const flightPlane = flightSvg.querySelector(".scroll-flight-plane");
+  let flightFrame = 0;
+  let flightPathLength = 0;
+  let flightPageProgress = 0;
+
+  const updateFlightRoute = () => {
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    const x = Math.max(40, Math.min(58, width * 0.04));
+    const start = Math.min(72, height * 0.11);
+    const end = Math.max(start + 1, height - Math.min(72, height * 0.11));
+    const span = end - start;
+    const route = `M${x} ${start} C${x - 20} ${start + span * 0.12}, ${x + 14} ${start + span * 0.23}, ${x - 5} ${start + span * 0.34} S${x - 22} ${start + span * 0.52}, ${x - 4} ${start + span * 0.64} S${x + 16} ${start + span * 0.84}, ${x - 10} ${end}`;
+    flightSvg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    flightSvg.setAttribute("preserveAspectRatio", "none");
+    flightTrack.setAttribute("d", route);
+    flightProgress.setAttribute("d", route);
+    flightPathLength = flightTrack.getTotalLength();
+    flightProgress.style.strokeDasharray = `${flightPathLength}`;
+    renderFlight();
+  };
+
+  const renderFlight = () => {
+    flightFrame = 0;
+    const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+    const progress = Math.max(0, Math.min(1, window.scrollY / maxScroll));
+    flightPageProgress += (progress - flightPageProgress) * 0.16;
+    const distance = flightPageProgress * flightPathLength;
+    const point = flightTrack.getPointAtLength(distance);
+    const next = flightTrack.getPointAtLength(Math.min(flightPathLength, distance + 1));
+    const angle = Math.atan2(next.y - point.y, next.x - point.x) * 180 / Math.PI + 90;
+    flightProgress.style.strokeDashoffset = `${flightPathLength - distance}`;
+    flightPlane.setAttribute("transform", `translate(${point.x} ${point.y}) rotate(${angle})`);
+    document.body.classList.toggle("is-scrolled", window.scrollY > 24);
+    if (Math.abs(progress - flightPageProgress) > 0.001) flightFrame = window.requestAnimationFrame(renderFlight);
+  };
+
+  const scheduleFlight = () => {
+    if (!flightFrame) flightFrame = window.requestAnimationFrame(renderFlight);
+  };
+  updateFlightRoute();
+  window.addEventListener("scroll", scheduleFlight, { passive: true });
+  window.addEventListener("resize", updateFlightRoute, { passive: true });
+}
+
+// Ease the hero illustration out as its section scrolls away, and restore it
+// when the traveler scrolls back toward the top.
+const heroSection = document.querySelector(".hero");
+const heroArtScroll = document.querySelector(".hero-art-scroll");
+if (heroSection && heroArtScroll) {
+  let heroArtFrame = 0;
+  const renderHeroArt = () => {
+    heroArtFrame = 0;
+    const progress = Math.max(0, Math.min(1, window.scrollY / Math.max(1, heroSection.offsetHeight)));
+    const fadeProgress = Math.max(0, Math.min(1, (progress - 0.08) / 0.92));
+    const easedFade = fadeProgress * fadeProgress * (3 - 2 * fadeProgress);
+    heroArtScroll.style.filter = `blur(${(12 * progress).toFixed(1)}px)`;
+    heroArtScroll.style.opacity = `${1 - easedFade}`;
+  };
+  const scheduleHeroArt = () => {
+    if (!heroArtFrame) heroArtFrame = window.requestAnimationFrame(renderHeroArt);
+  };
+  renderHeroArt();
+  window.addEventListener("scroll", scheduleHeroArt, { passive: true });
+  window.addEventListener("resize", scheduleHeroArt, { passive: true });
+}
+
 // Make the preference store understandable to travelers while preserving the
 // existing key/value/category API contract behind the scenes.
 const preferencePanel = document.querySelector(".preferences-panel");
