@@ -19,7 +19,12 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
-from app.domain.schemas import TripRecord
+from app.domain.schemas import (
+    ApprovalRecord,
+    BookingRecord,
+    PreferenceEntry,
+    TripRecord,
+)
 from app.persistence import codec
 from app.persistence.db import get_pool
 
@@ -60,23 +65,25 @@ class _PoolMixin:
     @contextmanager
     def _cursor(self) -> Iterator[psycopg.Cursor]:
         """One transaction: commits on success, rolls back on any error."""
-        with (self._pool or get_pool()).connection() as conn:
-            with conn.cursor(row_factory=dict_row) as cur:
-                yield cur
+        with (
+            (self._pool or get_pool()).connection() as conn,
+            conn.cursor(row_factory=dict_row) as cur,
+        ):
+            yield cur
 
 
 _INSERT = """
-insert into trips (trip_id, thread_id, user_id, origin, destination, departure_date, return_date,
+insert into trips (trip_id, thread_id, user_id, status, origin, destination, departure_date, return_date,
                    budget, travelers, trip_request, messages, tasks, transport_options,
                    lodging_options, experience_options, verification, itinerary, errors)
-values (%(trip_id)s, %(thread_id)s, %(user_id)s, %(origin)s, %(destination)s, %(departure_date)s,
+values (%(trip_id)s, %(thread_id)s, %(user_id)s, %(status)s, %(origin)s, %(destination)s, %(departure_date)s,
         %(return_date)s, %(budget)s, %(travelers)s, %(trip_request)s, %(messages)s, %(tasks)s,
         %(transport_options)s, %(lodging_options)s, %(experience_options)s, %(verification)s,
         %(itinerary)s, %(errors)s)
 """
 
 _UPDATE = """
-update trips set origin = %(origin)s, destination = %(destination)s,
+update trips set status = %(status)s, origin = %(origin)s, destination = %(destination)s,
        departure_date = %(departure_date)s, return_date = %(return_date)s,
        budget = %(budget)s, travelers = %(travelers)s, trip_request = %(trip_request)s,
        messages = %(messages)s, tasks = %(tasks)s, transport_options = %(transport_options)s,
@@ -171,3 +178,141 @@ class PostgresTripRepository(_PoolMixin):
                 (parsed, version, Jsonb(content), digest, total, currency),
             )
             cur.execute("update trips set itinerary = %s where trip_id = %s", (Jsonb(content), parsed))
+
+class PostgresApprovalRepository(_PoolMixin):
+    """Persist approval decisions tied to an exact itinerary version."""
+
+    def save(self, record: ApprovalRecord) -> ApprovalRecord:
+        with self._cursor() as cur:
+            cur.execute(
+                "insert into trip_approvals "
+                "(trip_id, user_id, itinerary_version, content_hash, decision, comment) "
+                "values (%s, %s, %s, %s, %s, %s)",
+                (
+                    record.trip_id,
+                    record.user_id,
+                    record.itinerary_version,
+                    record.content_hash,
+                    record.decision.value,
+                    record.comment,
+                ),
+            )
+        return record
+
+    def latest(self, trip_id: str | UUID) -> ApprovalRecord | None:
+        parsed = _parse_uuid(trip_id)
+        if parsed is None:
+            return None
+        with self._cursor() as cur:
+            cur.execute(
+                "select trip_id, user_id, itinerary_version, content_hash, decision, comment, created_at "
+                "from trip_approvals where trip_id = %s order by created_at desc limit 1",
+                (parsed,),
+            )
+            row = cur.fetchone()
+        if row is None:
+            return None
+        return ApprovalRecord.model_validate(row)
+
+
+class PostgresBookingRepository(_PoolMixin):
+    """Persist per-item booking outcomes and idempotency keys."""
+
+    def save_many(self, records: list[BookingRecord]) -> list[BookingRecord]:
+        with self._cursor() as cur:
+            for record in records:
+                cur.execute(
+                    "insert into bookings "
+                    "(booking_id, trip_id, user_id, itinerary_version, item_id, item_kind, "
+                    " idempotency_key, status, confirmation_id, provider, amount, currency, error) "
+                    "values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+                    "on conflict (idempotency_key) do update set "
+                    " status = excluded.status, confirmation_id = excluded.confirmation_id, "
+                    " error = excluded.error, updated_at = now()",
+                    (
+                        UUID(record.booking_id),
+                        record.trip_id,
+                        record.user_id,
+                        record.itinerary_version,
+                        record.item_id,
+                        record.item_kind,
+                        record.idempotency_key,
+                        record.status.value,
+                        record.confirmation_id,
+                        record.provider,
+                        record.amount,
+                        record.currency or None,
+                        record.error,
+                    ),
+                )
+        return records
+
+    def list(self, trip_id: str | UUID) -> list[BookingRecord]:
+        parsed = _parse_uuid(trip_id)
+        if parsed is None:
+            return []
+        with self._cursor() as cur:
+            cur.execute(
+                "select booking_id, trip_id, user_id, itinerary_version, item_id, item_kind, "
+                "status, confirmation_id, provider, amount, currency, idempotency_key, error, created_at "
+                "from bookings where trip_id = %s order by created_at, booking_id",
+                (parsed,),
+            )
+            rows = cur.fetchall()
+        return [
+            BookingRecord.model_validate({**row, "booking_id": str(row["booking_id"])})
+            for row in rows
+        ]
+
+
+class PostgresPreferenceRepository(_PoolMixin):
+    """Long-term preferences with optional per-trip overrides."""
+
+    def list(self, user_id: str, trip_id: str | UUID | None = None) -> list[PreferenceEntry]:
+        with self._cursor() as cur:
+            if trip_id is None:
+                cur.execute(
+                    "select key, value, category, trip_id, source from preferences "
+                    "where user_id = %s and trip_id is null order by category, key",
+                    (codec.owner_of(user_id),),
+                )
+            else:
+                parsed = _parse_uuid(trip_id)
+                if parsed is None:
+                    return []
+                cur.execute(
+                    "select key, value, category, trip_id, source from preferences "
+                    "where user_id = %s and trip_id = %s order by category, key",
+                    (codec.owner_of(user_id), parsed),
+                )
+            rows = cur.fetchall()
+        return [PreferenceEntry.model_validate(row) for row in rows]
+
+    def upsert(self, user_id: str, entry: PreferenceEntry) -> PreferenceEntry:
+        with self._cursor() as cur:
+            cur.execute(
+                "delete from preferences where user_id = %s and key = %s "
+                "and trip_id is not distinct from %s",
+                (codec.owner_of(user_id), entry.key, entry.trip_id),
+            )
+            cur.execute(
+                "insert into preferences (user_id, trip_id, category, key, value, source) "
+                "values (%s, %s, %s, %s, %s, %s)",
+                (
+                    codec.owner_of(user_id),
+                    entry.trip_id,
+                    entry.category,
+                    entry.key,
+                    Jsonb(entry.value),
+                    entry.source,
+                ),
+            )
+        return entry
+
+    def delete(self, user_id: str, key: str, trip_id: str | UUID | None = None) -> None:
+        with self._cursor() as cur:
+            cur.execute(
+                "delete from preferences where user_id = %s and key = %s "
+                "and trip_id is not distinct from %s",
+                (codec.owner_of(user_id), key, trip_id),
+            )

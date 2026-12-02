@@ -16,6 +16,7 @@ def state_from_record(record: TripRecord) -> dict[str, Any]:
         "trip_id": str(record.trip_id),
         "owner_id": record.user_id,
         "user_id": record.user_id,
+        "status": record.status,
         "trip_request": {
             **request.model_dump(mode="json"),
             "trip_id": str(record.trip_id),
