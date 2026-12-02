@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from decimal import Decimal
+
 from app.api.deps import get_trip_repository
 from app.main import app
 from fastapi.testclient import TestClient
@@ -47,4 +49,4 @@ def test_completed_trip_plans_and_serves_itinerary_from_memory():
     assert body["trip_id"] == trip_id
     assert body["currency"] == "USD"
     assert len(body["days"]) == 7
-    assert body["cost"]["total"] == "0.00"
+    assert Decimal(body["cost"]["total"]) > 0
