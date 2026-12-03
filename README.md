@@ -295,8 +295,12 @@ Response (`201 Created`):
 - `clarification_needed` — `missing_fields` lists what the user must provide.
 - `rejected` — the request is unsafe, off-topic, or contains injection markers.
 
-Rejected and clarification responses never invoke planning agents. Optional
-auth is enforced through `get_current_user`; trip ownership uses `X-User-Id`.
+Rejected and clarification responses never invoke planning agents. Every trip
+read or write checks ownership through `X-User-Id`. If a trip is created
+without an authenticated user or a `user_id` in the request, the response
+includes a one-time `access_token`; keep it private and send it as
+`X-User-Id` for later requests. The browser UI stores this token in
+`sessionStorage`. A trip ID alone does not grant access.
 
 Required trip fields: `origin`, `destination`, both dates, `budget`, and
 `travelers`.
@@ -305,7 +309,8 @@ Required trip fields: `origin`, `destination`, both dates, `budget`, and
 
 `POST /api/v1/trips/{trip_id}/messages` accepts a required `message` and an
 optional partial `request`. Omitted or `null` patch fields preserve existing
-answers. When the trip has an owner, send `X-User-Id`.
+answers. Send the trip owner's ID in `X-User-Id`; for an anonymous trip, use
+the `access_token` returned when the trip was created.
 
 ```json
 {
@@ -342,9 +347,10 @@ or a trip owned by another user.
 }
 ```
 
-Optional headers:
+Headers:
 
-- `X-User-Id` — required when the trip has an owner.
+- `X-User-Id` — required; use the trip owner's ID or the anonymous trip's
+  `access_token`.
 - `Idempotency-Key` — 1–128 characters of `[A-Za-z0-9._:-]`; replays a cached
   response for the same user, trip, and key.
 
@@ -354,7 +360,11 @@ re-verified item IDs, verification failures, whether approval is required, and
 any clarification question.
 
 Supported replans currently include cheaper transport/lodging, cancelling an
-activity with a verified replacement, and weather-driven indoor swaps. Ambiguous
+activity with a verified replacement, and weather-driven indoor swaps.
+Transport replacements preserve the existing route, and replacement lodging
+must cover the full trip. Cancellation asks for clarification unless it
+identifies one activity, so transport and lodging are not removed by mistake.
+Opening-hours verification accepts any valid window for that day. Ambiguous
 feedback returns `needs_clarification` without saving a new itinerary. A
 mismatched `expected_version` returns `409`; invalid planner input returns `422`.
 
